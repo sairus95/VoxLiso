@@ -24,6 +24,9 @@ dependencies:
   # Traducteur du téléphone (Android) : appel de libbergamot, empreintes des modèles.
   ffi: ^2.1.3
   crypto: ^3.0.6
+  # Partager les mots appris (export) et choisir une liste à importer.
+  share_plus: ^13.3.1
+  file_picker: ^13.4.1
 
 dev_dependencies:
   flutter_test:

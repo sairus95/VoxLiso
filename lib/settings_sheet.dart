@@ -1,6 +1,9 @@
+import 'dart:convert';
 import 'dart:io' show Platform;
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:share_plus/share_plus.dart';
 
 import 'languages.dart';
 import 'plus_screen.dart';
@@ -12,6 +15,7 @@ import 'updater.dart';
 import 'version.dart';
 import 'voices.dart';
 import 'word_learner.dart';
+import 'word_pack.dart';
 
 class SettingsSheet extends StatefulWidget {
   const SettingsSheet({
@@ -119,6 +123,20 @@ class _SettingsSheetState extends State<SettingsSheet> {
             TextButton(onPressed: () => _showLearned(learner), child: const Text('Voir les mots')),
           if (words > 0 || fixes > 0 || learner.pairCount() > 0)
             TextButton(onPressed: () => _forgetAll(learner), child: const Text('Tout oublier')),
+          // Partager avec un autre téléphone (fichier envoyé par e-mail, message…).
+          if (words > 0 || fixes > 0)
+            Builder(
+              builder: (ctx) => TextButton.icon(
+                onPressed: () => _exportWords(learner, ctx),
+                icon: const Icon(Icons.ios_share),
+                label: const Text('Exporter mes mots'),
+              ),
+            ),
+          TextButton.icon(
+            onPressed: () => _importWords(learner),
+            icon: const Icon(Icons.file_open_outlined),
+            label: const Text('Importer des mots'),
+          ),
         ],
       ),
     );
@@ -172,6 +190,91 @@ class _SettingsSheetState extends State<SettingsSheet> {
     if (mounted) setState(() {});
   }
 
+  Future<void> _message(String title, String text) => showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(title),
+          content: Text(text),
+          actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK'))],
+        ),
+      );
+
+  /// Envoie les mots sûrs (confirmés) dans un fichier, par la feuille de partage du téléphone.
+  Future<void> _exportWords(WordLearner learner, BuildContext button) async {
+    final pack = learner.toPack(source: s.shareId, app: kAppVersion);
+    if (pack.wordCount == 0 && pack.fixCount == 0) {
+      await _message(
+          'Rien à exporter pour l\'instant',
+          'Seuls les mots confirmés (revus plusieurs fois sans hésitation) et les erreurs '
+              'de lecture retenues sont exportés. Les mots marqués « ? » sont encore à confirmer.');
+      return;
+    }
+    final box = button.findRenderObject() as RenderBox?;
+    final origin = box == null ? null : box.localToGlobal(Offset.zero) & box.size;
+    try {
+      await SharePlus.instance.share(ShareParams(
+        files: [XFile.fromData(utf8.encode(pack.encode()), mimeType: 'application/json')],
+        fileNameOverrides: ['voxliso-mots-${pack.created}.json'],
+        subject: 'Mots appris par VoxLiso',
+        text: '${pack.wordCount} mot(s) et ${pack.fixCount} erreur(s) de lecture appris par VoxLiso. '
+            'Pour les ajouter : VoxLiso > Réglages > Importer des mots, puis choisir ce fichier.',
+        sharePositionOrigin: origin,
+      ));
+    } catch (e) {
+      await _message('Partage impossible', 'Le fichier n\'a pas pu être partagé ($e).');
+    }
+  }
+
+  /// Ajoute les mots d'un fichier exporté par un autre téléphone (après confirmation).
+  Future<void> _importWords(WordLearner learner) async {
+    WordPack pack;
+    try {
+      final file = await FilePicker.pickFile(dialogTitle: 'Liste de mots VoxLiso');
+      if (file == null) return; // annulé
+      final bytes = await file.readAsBytes();
+      if (bytes.length > WordPack.maxBytes) {
+        throw const FormatException('Fichier trop gros pour une liste de mots.');
+      }
+      pack = WordPack.parse(utf8.decode(bytes, allowMalformed: true));
+    } on FormatException catch (e) {
+      await _message('Import impossible', e.message);
+      return;
+    } catch (e) {
+      await _message('Import impossible', 'Le fichier n\'a pas pu être lu ($e).');
+      return;
+    }
+    if (!mounted) return;
+    if (pack.wordCount == 0 && pack.fixCount == 0) {
+      await _message('Liste vide', 'Ce fichier ne contient aucun mot à ajouter.');
+      return;
+    }
+    final langs = [for (final code in pack.langs.keys) languageFor(code).label].join(', ');
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Importer ces mots ?'),
+        content: Text('${pack.wordCount} mot(s) et ${pack.fixCount} erreur(s) de lecture'
+            '${langs.isEmpty ? '' : ' ($langs)'}'
+            '${pack.sources > 1 ? ', venant de ${pack.sources} téléphones' : ''}.\n\n'
+            'Ils arrivent « à confirmer » : VoxLiso les reconnaît tout de suite, et les '
+            'oublie tout seul si ses propres lectures les contredisent. Les mots que vous '
+            'avez oubliés ici ne sont pas ajoutés.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Importer')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final r = learner.importPack(pack);
+    widget.onLearnedChanged?.call();
+    if (mounted) setState(() {});
+    await _message(
+        'Mots importés',
+        '${r.words} mot(s) ajouté(s), ${r.fixes} erreur(s) de lecture ajoutée(s)'
+            '${r.skipped == 0 ? '' : ', ${r.skipped} déjà connu(s) ou écarté(s)'}.');
+  }
+
   Future<void> _forgetAll(WordLearner learner) async {
     final ok = await showDialog<bool>(
       context: context,
@@ -188,6 +291,7 @@ class _SettingsSheetState extends State<SettingsSheet> {
     );
     if (ok != true) return;
     learner.clear();
+    s.resetShareId(); // les prochaines listes ne pourront pas être reliées aux anciennes
     widget.onLearnedChanged?.call();
     if (mounted) setState(() {});
   }
