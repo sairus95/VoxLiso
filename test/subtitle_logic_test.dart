@@ -24,6 +24,7 @@ import 'package:voxliso/translator.dart';
 import 'package:voxliso/version.dart';
 import 'package:voxliso/voices.dart';
 import 'package:voxliso/word_learner.dart';
+import 'package:voxliso/word_pack.dart';
 import 'package:voxliso/zones.dart';
 
 void main() {
@@ -1631,6 +1632,146 @@ void main() {
       expect(t.lastReadings.length, 3);
       expect(frames.length, 2);
       expect(frames.contains(-1), isFalse);
+    });
+  });
+
+  group('Partage des mots appris (29/11/2026)', () {
+    WordList dict() => WordList.fromWords([
+          'je', 'tu', 'il', 'elle', 'on', 'nous', 'vois', 'merci', 'viens', 'non', 'oui', 'la',
+          'maison', 'aria', 'va', 'es', 'rentre', 'est',
+        ]);
+    OcrReading r(String t) => OcrReading(t);
+
+    /// Apprend « arya » (confirmé), « zorvan » (à confirmer), l'erreur
+    /// « rnaison » -> « maison », et rejette « carnion ».
+    WordLearner trained(WordList d) {
+      final l = WordLearner();
+      for (final t in ['Merci Arya.', 'Viens Arya.', 'Non Arya.', 'Oui Arya.', 'Va Arya.', 'Tu es Arya.']) {
+        l.observe('fr', t, dict: d, readings: [r(t), r(t)]);
+      }
+      for (final t in ['Merci Zorvan.', 'Viens Zorvan.', 'Non Zorvan.']) {
+        l.observe('fr', t, dict: d, readings: [r(t), r(t)]);
+      }
+      for (final t in ['je rentre à la maison', 'elle est à la maison']) {
+        l.observe('fr', t, dict: d, readings: [r(t.replaceFirst('maison', 'rnaison')), r(t)]);
+      }
+      for (final t in ['Merci Carnion.', 'Viens Carnion.', 'Non Carnion.']) {
+        l.observe('fr', t, dict: d, readings: [r(t), r(t)]);
+      }
+      l.forget('fr', 'carnion');
+      return l;
+    }
+
+    test('export : mots confirmés, erreurs actives, mots rejetés ; jamais les suites', () {
+      final d = dict();
+      final l = trained(d);
+      expect(l.isConfirmed('fr', 'arya'), isTrue);
+      final pack = l.toPack(source: 'a1b2c3d4e5f60718', app: '1.0.110', now: DateTime(2026, 11, 29));
+      final fr = pack.langs['fr']!;
+      expect(fr.words.keys, ['arya']); // pas « zorvan », encore à confirmer
+      expect(fr.fixes['rnaison']?.$1, 'maison');
+      expect(fr.rejected, contains('carnion'));
+      expect(pack.created, '2026-11-29');
+      final json = pack.encode();
+      expect(json.contains('|'), isFalse); // aucune suite de mots
+      expect(json.contains('merci'), isFalse);
+    });
+
+    test('fichier relu à l\'identique ; fichiers étrangers ou trop récents refusés', () {
+      final pack = trained(dict()).toPack(source: 'a1b2c3d4e5f60718');
+      final back = WordPack.parse(pack.encode());
+      expect(back.source, 'a1b2c3d4e5f60718');
+      expect(back.langs['fr']!.words, pack.langs['fr']!.words);
+      expect(back.langs['fr']!.fixes['rnaison'], pack.langs['fr']!.fixes['rnaison']);
+      expect(() => WordPack.parse('pas du json'), throwsFormatException);
+      expect(() => WordPack.parse('{"format":"autre","version":1}'), throwsFormatException);
+      expect(() => WordPack.parse('{"format":"voxliso-words","version":99}'), throwsFormatException);
+      // Mots mal formés ignorés, champs inconnus acceptés.
+      final p = WordPack.parse('{"format":"voxliso-words","version":1,"nouveau":true,'
+          '"langs":{"fr":{"words":{"arya":3,"HD":2,"x1y":1,"ok":1,"élodie":2},'
+          '"fixes":{"rnaison":["maison",2],"abc":["abc",2]}},"??":{"words":{"mot":1}}}}');
+      expect(p.langs.keys, ['fr']);
+      expect(p.langs['fr']!.words.keys, ['arya', 'élodie']);
+      expect(p.langs['fr']!.fixes.keys, ['rnaison']);
+      expect(p.source, '');
+    });
+
+    test('import : mots à confirmer, mots bloqués ou connus laissés, erreurs actives', () {
+      final pack = trained(dict()).toPack(source: 'a1b2c3d4e5f60718');
+      final d2 = dict();
+      final other = WordLearner()..bind('fr', d2);
+      final res = other.importPack(pack);
+      expect(res.words, 1);
+      expect(res.fixes, 1);
+      expect(d2.contains('arya'), isTrue);
+      expect(other.isConfirmed('fr', 'arya'), isFalse); // à confirmer ici
+      expect(other.applyFixes('fr', 'la rnaison', dict: d2), 'la maison');
+      expect(d2.contains('carnion'), isFalse); // les rejets ne servent qu'aux fusions
+      // Deuxième import : rien de nouveau.
+      expect(other.importPack(pack).words, 0);
+      // Un mot oublié ici n'est pas réimporté.
+      other.forget('fr', 'arya');
+      expect(other.importPack(pack).words, 0);
+      expect(d2.contains('arya'), isFalse);
+      // Mot déjà dans le dictionnaire : laissé.
+      final p = WordPack.parse('{"format":"voxliso-words","version":1,'
+          '"langs":{"fr":{"words":{"maison":5,"daenor":4}}}}');
+      final res2 = other.importPack(p);
+      expect(res2.words, 1);
+      expect(d2.learned.contains('maison'), isFalse);
+      // Apprentissage coupé : rien n'est importé.
+      final off = WordLearner()..enabled = false;
+      expect(off.importPack(pack).words, 0);
+    });
+
+    test('un mot importé contredit ici est oublié comme les autres', () {
+      final d2 = dict();
+      final other = WordLearner()..bind('fr', d2);
+      other.importPack(WordPack.parse('{"format":"voxliso-words","version":1,'
+          '"langs":{"fr":{"words":{"arya":5}}}}'));
+      other.observe('fr', 'Oui Arya.', dict: d2, readings: [r('Oui Arya.'), r('Oui Aria.')]);
+      other.observe('fr', 'Va Arya.', dict: d2, readings: [r('Va Arya.'), r('Va Aria.')]);
+      expect(d2.contains('arya'), isFalse);
+      expect(other.isBlocked('fr', 'arya'), isTrue);
+    });
+
+    test('fusion : au moins 2 téléphones différents, rejets et désaccords pris en compte', () {
+      WordPack pack(String source, Map<String, int> words,
+          {Map<String, (String, int)> fixes = const {}, List<String> rejected = const []}) {
+        final l = LangPack();
+        l.words.addAll(words);
+        l.fixes.addAll(fixes);
+        l.rejected.addAll(rejected);
+        return WordPack(source: source, langs: {'fr': l});
+      }
+
+      final merged = WordPack.merge([
+        pack('aaaaaaaa', {'arya': 5, 'zorvan': 3}, fixes: {'rnaison': ('maison', 2)}),
+        pack('aaaaaaaa', {'zorvan': 4}), // même téléphone : compte une fois
+        pack('bbbbbbbb', {'arya': 3, 'carnion': 3}, fixes: {'rnaison': ('maison', 3)}),
+        pack('cccccccc', {'carnion': 3}, fixes: {'rnaison': ('raison', 2)}),
+        pack('dddddddd', {}, rejected: ['carnion']),
+        pack('eeeeeeee', {}, rejected: ['carnion']),
+      ]);
+      expect(merged.sources, 5);
+      final fr = merged.langs['fr']!;
+      expect(fr.words, {'arya': 2}); // zorvan : 1 téléphone ; carnion : 2 pour, 2 contre
+      expect(fr.fixes['rnaison'], ('maison', 2));
+      expect(fr.rejected, contains('carnion'));
+      // La fusion se relit et s'importe comme une liste ordinaire.
+      final back = WordPack.parse(merged.encode());
+      expect(back.sources, 5);
+      final d = dict();
+      final l = WordLearner()..bind('fr', d);
+      expect(l.importPack(back).words, 1);
+      expect(d.contains('arya'), isTrue);
+    });
+
+    test('identifiant anonyme : aléatoire, 32 chiffres hexadécimaux', () {
+      final a = WordPack.newSource(), b = WordPack.newSource();
+      expect(a.length, 32);
+      expect(RegExp(r'^[0-9a-f]{32}$').hasMatch(a), isTrue);
+      expect(a == b, isFalse);
     });
   });
 }

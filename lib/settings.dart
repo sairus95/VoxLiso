@@ -3,6 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'languages.dart';
 import 'voices.dart';
 import 'version.dart';
+import 'word_pack.dart';
 
 /// Réglages de l'application, conservés entre deux utilisations.
 class AppSettings {
@@ -273,6 +274,20 @@ class AppSettings {
   /// Ce qui a été appris (JSON, voir word_learner.dart).
   String get learnedWordsJson => _prefs.getString('learnedWords') ?? '';
   set learnedWordsJson(String v) => _prefs.setString('learnedWords', v);
+
+  /// Identifiant anonyme, tiré au hasard, de cette installation : il sert
+  /// seulement à compter les téléphones différents quand on fusionne des
+  /// listes de mots partagées (voir word_pack.dart). Nouveau après « Tout oublier ».
+  String get shareId {
+    var id = _prefs.getString('shareId') ?? '';
+    if (id.isEmpty) {
+      id = WordPack.newSource();
+      _prefs.setString('shareId', id);
+    }
+    return id;
+  }
+
+  void resetShareId() => _prefs.remove('shareId');
 
   /// Zoom de la caméra.
   double get zoom => _prefs.getDouble('zoom') ?? 1.0;

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'reading_vote.dart';
 import 'spell_fixer.dart';
 import 'text_tools.dart';
+import 'word_pack.dart';
 
 /// Apprentissage des mots, sur le téléphone (demande du 28/11/2026 :
 /// « intégrer une intelligence artificielle pour apprendre les mots pour mieux
@@ -533,6 +534,91 @@ class WordLearner {
     _recent.clear();
   }
 
+  // ------------------------------------------------- partager (export / import)
+
+  /// Ce qui est sûr, à partager (voir [WordPack]) : les mots **confirmés**,
+  /// les erreurs de lecture **actives**, et les mots rejetés (oubliés ou
+  /// contredits, pour écarter les mots faux lors d'une fusion). Jamais les
+  /// suites de mots ni les mots en cours.
+  WordPack toPack({required String source, String app = '', DateTime? now}) {
+    final langs = <String, LangPack>{};
+    _langs.forEach((lang, l) {
+      final p = LangPack();
+      for (final w in wordsOf(lang)) {
+        final info = l.words[w]!;
+        if (info.uses >= confirmUses && WordPack.validWord(w)) p.words[w] = info.uses;
+      }
+      l.fixes.forEach((from, fix) {
+        if (fix.$2 >= fixCount && WordPack.validWord(from) && WordPack.validWord(fix.$1)) {
+          p.fixes[from] = fix;
+        }
+      });
+      for (final w in l.blocked.toList().reversed.take(500)) {
+        if (WordPack.validWord(w)) p.rejected.add(w);
+      }
+      if (!p.isEmpty) langs[lang] = p;
+    });
+    final d = (now ?? DateTime.now()).toLocal();
+    String two(int n) => n.toString().padLeft(2, '0');
+    return WordPack(
+      source: source,
+      app: app,
+      created: '${d.year}-${two(d.month)}-${two(d.day)}',
+      langs: langs,
+    );
+  }
+
+  /// Ajoute les mots d'une liste partagée. Ils arrivent **à confirmer** : ils
+  /// comptent comme des mots de la langue, mais la correction n'y ramène rien
+  /// avant qu'ils soient revus ici, et une contradiction les fait oublier comme
+  /// les autres. Un mot déjà appris, bloqué ou déjà dans le dictionnaire est
+  /// laissé. Une erreur de lecture est ajoutée, active, si la liste l'a vue
+  /// [fixCount] fois (ou sur autant de téléphones) et si le « mauvais » mot
+  /// n'est ni appris ni bloqué ici. Les mots rejetés ne servent qu'aux fusions.
+  ImportResult importPack(WordPack pack, {DateTime? now}) {
+    if (!_enabled) return const ImportResult();
+    final day = _day(now ?? DateTime.now());
+    var words = 0, fixes = 0, skipped = 0;
+    pack.langs.forEach((lang, p) {
+      final list = _lists[lang];
+      final l = _langs.putIfAbsent(lang, _Lang.new);
+      p.words.forEach((w, _) {
+        final base = list != null && list.contains(w) && !list.learned.contains(w);
+        if (l.words.containsKey(w) || l.blocked.contains(w) || base || !_learnable(w)) {
+          skipped++;
+          return;
+        }
+        if (l.words.length >= maxWords) {
+          skipped++;
+          return;
+        }
+        l.words[w] = _Word(uses: 0, day: day);
+        l.candidates.remove(w);
+        l.fixes.remove(w);
+        list?.addLearned(w, rank: WordList.provisionalRank);
+        words++;
+      });
+      p.fixes.forEach((from, fix) {
+        final (to, n) = fix;
+        final current = l.fixes[from];
+        if (n < fixCount ||
+            l.words.containsKey(from) ||
+            l.blocked.contains(from) ||
+            (list != null && list.contains(from)) ||
+            (current != null && current.$2 >= fixCount)) {
+          skipped++;
+          return;
+        }
+        l.fixes.remove(from);
+        l.fixes[from] = (to, fixCount);
+        if (l.fixes.length > maxFixes) l.fixes.remove(l.fixes.keys.first);
+        l.candidates.remove(from);
+        fixes++;
+      });
+    });
+    return ImportResult(words: words, fixes: fixes, skipped: skipped);
+  }
+
   // ------------------------------------------------------------ mémoriser
 
   static int _day(DateTime now) => now.toUtc().difference(DateTime.utc(2026)).inDays;
@@ -563,6 +649,15 @@ class WordLearner {
     });
     return learner;
   }
+}
+
+/// Résultat de [WordLearner.importPack].
+class ImportResult {
+  const ImportResult({this.words = 0, this.fixes = 0, this.skipped = 0});
+
+  /// Mots ajoutés (à confirmer), erreurs de lecture ajoutées, éléments laissés
+  /// (déjà connus, bloqués ou mal formés).
+  final int words, fixes, skipped;
 }
 
 class _Word {
