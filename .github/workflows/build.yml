@@ -5,6 +5,13 @@ name: Compiler l'application
 
 on:
   push:
+    # La liste commune des mots et le relais ont leurs propres tâches : les
+    # changer ne doit pas publier une nouvelle version de l'application.
+    paths-ignore:
+      - 'shared/**'
+      - 'relay/**'
+      - '.github/workflows/relay.yml'
+      - '.github/workflows/shared-words.yml'
   workflow_dispatch:
 
 jobs:

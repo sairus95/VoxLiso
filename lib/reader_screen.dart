@@ -40,6 +40,7 @@ import 'tutorial.dart';
 import 'version.dart';
 import 'voices.dart';
 import 'word_learner.dart';
+import 'word_sync.dart';
 import 'zones.dart';
 
 class ReaderScreen extends StatefulWidget {
@@ -122,6 +123,9 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
 
   /// Mots appris sur les films lus (noms, erreurs de lecture, suites de mots).
   late final WordLearner _learner;
+
+  /// Liste commune des mots (dépôt GitHub) et partage des mots appris.
+  late final WordSync _wordSync;
   Timer? _learnSaveTimer;
 
   /// Dernier mot appris (affiché au diagnostic).
@@ -181,6 +185,12 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     _learner = WordLearner.fromJson(s.learnedWordsJson)..enabled = s.learnWords;
     // Chaque dictionnaire chargé reçoit les mots appris de sa langue.
     _spell.onLoaded = _learner.bind;
+    _wordSync = WordSync(
+        store: s, learner: _learner, appVersion: kAppVersion, onLearnedChanged: _saveLearned);
+    // Une fois par jour au plus, un peu après l'ouverture (pas pendant le démarrage de la caméra).
+    Future.delayed(const Duration(seconds: 20), () {
+      if (!_closed) _wordSync.run();
+    });
     _tracker = SubtitleTracker(stableFrames: s.stableFrames)
       ..fastClean = s.reactivity < 2
       // Dictionnaire de la langue lue : départage les lectures (« raisori » / « raison »).
@@ -2097,6 +2107,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
         ),
         onResetZone: () => setState(s.resetZones),
         learner: _learner,
+        wordSync: _wordSync,
         onLearnedChanged: _saveLearned,
         update: _update,
         onCheckUpdate: _manualCheckUpdate,

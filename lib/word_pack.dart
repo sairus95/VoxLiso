@@ -135,9 +135,42 @@ class WordPack {
       source: src is String && _source.hasMatch(src) ? src : '',
       app: data['app'] is String ? (data['app'] as String) : '',
       created: data['created'] is String ? (data['created'] as String) : '',
-      sources: n is int && n > 0 ? n : 1,
+      sources: n is int && n >= 0 ? n : 1,
       langs: langs,
     );
+  }
+
+  /// Lit plusieurs listes : une liste seule, un tableau de listes, ou ce que
+  /// renvoie le relais (`{"format":"voxliso-words-export","packs":[…]}`).
+  /// Les listes illisibles sont ignorées.
+  static List<WordPack> parseMany(String text) {
+    Object? data;
+    try {
+      data = jsonDecode(text);
+    } on FormatException {
+      throw const FormatException("Ce fichier n'est pas une liste de mots VoxLiso.");
+    }
+    final items = data is List
+        ? data
+        : data is Map<String, dynamic> && data['packs'] is List
+            ? data['packs'] as List
+            : [data];
+    final out = <WordPack>[];
+    for (final item in items) {
+      try {
+        out.add(parse(jsonEncode(item)));
+      } on FormatException {
+        // liste illisible : ignorée
+      }
+    }
+    return out;
+  }
+
+  /// Même contenu (mots, erreurs, rejets, nombre de téléphones), date mise à part.
+  bool sameContent(WordPack other) {
+    final a = toJson()..remove('created');
+    final b = other.toJson()..remove('created');
+    return jsonEncode(a) == jsonEncode(b);
   }
 
   /// Fusionne des listes de plusieurs téléphones (ce que fera le serveur).

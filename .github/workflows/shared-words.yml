@@ -1,0 +1,95 @@
+# Chaque nuit : récupère sur le relais les listes de mots envoyées par les
+# téléphones, les fusionne (au moins 3 téléphones par mot) et met à jour la
+# liste commune shared/mots-communs.json, que les applications téléchargent.
+#
+# Par défaut, les changements sont PROPOSÉS (demande de fusion « Liste commune
+# des mots ») et publiés quand vous les acceptez. Pour publier directement,
+# créez la variable WORDS_AUTO_PUBLISH = true (Settings > Secrets and
+# variables > Actions > Variables).
+#
+# Pour les propositions, GitHub doit l'autoriser une fois : Settings > Actions
+# > General > Workflow permissions > cocher « Allow GitHub Actions to create
+# and approve pull requests ».
+name: Liste commune des mots
+
+on:
+  schedule:
+    - cron: '17 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency: shared-words
+
+jobs:
+  merge:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dart-lang/setup-dart@v1
+
+      - name: Récupérer les listes sur le relais
+        id: fetch
+        env:
+          TOKEN: ${{ secrets.WORDS_EXPORT_TOKEN }}
+        run: |
+          relay=$(jq -r '.relay // ""' shared/config.json)
+          if [ -z "$relay" ] || [ -z "$TOKEN" ]; then
+            echo "::notice::Relais pas encore en ligne (shared/config.json) ou secret WORDS_EXPORT_TOKEN absent."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          curl -fsS --retry 3 -H "Authorization: Bearer $TOKEN" "$relay/v1/packs" -o "$RUNNER_TEMP/packs.json"
+          echo "Listes reçues : $(jq '.count' "$RUNNER_TEMP/packs.json")" >> "$GITHUB_STEP_SUMMARY"
+          echo "ok=true" >> "$GITHUB_OUTPUT"
+
+      - name: Fusionner
+        if: steps.fetch.outputs.ok == 'true'
+        id: merge
+        run: |
+          # L'outil n'utilise que Dart : copié hors du projet Flutter pour tourner seul.
+          mkdir -p "$RUNNER_TEMP/m/lib" "$RUNNER_TEMP/m/tool"
+          cp lib/word_pack.dart "$RUNNER_TEMP/m/lib/"
+          cp tool/merge_word_packs.dart "$RUNNER_TEMP/m/tool/"
+          list="$GITHUB_WORKSPACE/shared/mots-communs.json"
+          out=$(cd "$RUNNER_TEMP/m" && dart tool/merge_word_packs.dart "$RUNNER_TEMP/packs.json" \
+            -o "$list" --min 3 --previous "$list")
+          echo "$out"
+          echo "$out" >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo 'summary<<FIN'
+            echo "$out"
+            echo 'FIN'
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Publier directement
+        if: steps.fetch.outputs.ok == 'true' && vars.WORDS_AUTO_PUBLISH == 'true'
+        run: |
+          if git diff --quiet shared/mots-communs.json; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add shared/mots-communs.json
+          git commit -m "Liste commune des mots"
+          git push
+
+      - name: Proposer les changements
+        if: steps.fetch.outputs.ok == 'true' && vars.WORDS_AUTO_PUBLISH != 'true'
+        uses: peter-evans/create-pull-request@v7
+        with:
+          add-paths: shared/mots-communs.json
+          branch: mots-communs
+          delete-branch: true
+          commit-message: Liste commune des mots
+          title: Liste commune des mots
+          body: |
+            Nouvelle liste commune proposée par la tâche de nuit.
+
+            ```
+            ${{ steps.merge.outputs.summary }}
+            ```
+
+            Regardez l'onglet « Files changed » : seulement des mots isolés, appris sur au
+            moins 3 téléphones. Acceptez (« Merge pull request ») pour que les applications
+            la reçoivent ; fermez la demande pour la refuser.
