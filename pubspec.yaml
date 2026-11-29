@@ -24,7 +24,7 @@ dependencies:
   crypto: ^3.0.6
   # Partager les mots appris (export) et choisir une liste à importer.
   share_plus: ^13.3.1
-  file_picker: ^12.0.0
+  file_picker: ^13.4.1
 
 dev_dependencies:
   flutter_test:
