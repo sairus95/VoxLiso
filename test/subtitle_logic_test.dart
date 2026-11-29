@@ -4,6 +4,7 @@ import 'package:voxliso/language_detector.dart';
 import 'package:voxliso/aim_beep.dart';
 import 'package:voxliso/zone_profiles.dart';
 import 'package:voxliso/languages.dart';
+import 'dart:io' show SocketException;
 import 'dart:ui' show Offset, Rect, Size;
 
 import 'package:voxliso/punctuation.dart';
@@ -25,6 +26,7 @@ import 'package:voxliso/version.dart';
 import 'package:voxliso/voices.dart';
 import 'package:voxliso/word_learner.dart';
 import 'package:voxliso/word_pack.dart';
+import 'package:voxliso/word_sync.dart';
 import 'package:voxliso/zones.dart';
 
 void main() {
@@ -1774,4 +1776,165 @@ void main() {
       expect(a == b, isFalse);
     });
   });
+
+  group('Mots partagés par le dépôt GitHub (29/11/2026)', () {
+    WordList dict() => WordList.fromWords(['je', 'tu', 'merci', 'viens', 'non', 'oui', 'va', 'es', 'maison']);
+    const config = '{"format":"voxliso-shared-config","version":1,'
+        '"relay":"https://voxliso-mots.exemple.workers.dev","upload":true}';
+    const shared = '{"format":"voxliso-words","version":1,"source":"","sources":4,'
+        '"langs":{"fr":{"words":{"daenor":4,"kelmira":3},"fixes":{"rnaison":["maison",3]}}}}';
+
+    late _MemoryStore store;
+    late List<String> calls;
+    late Map<String, HttpResult> answers;
+    Future<HttpResult> http(String method, Uri url, {String? body}) async {
+      calls.add('$method ${url.path}${body == null ? '' : ' $body'}');
+      return answers['$method ${url.path}'] ?? (status: 404, body: '');
+    }
+
+    setUp(() {
+      store = _MemoryStore();
+      calls = [];
+      answers = {
+        'GET /sairus95/VoxLiso/main/shared/mots-communs.json': (status: 200, body: shared),
+        'GET /sairus95/VoxLiso/main/shared/config.json': (status: 200, body: config),
+        'POST /v1/packs': (status: 200, body: '{"ok":true}'),
+        'DELETE /v1/packs': (status: 200, body: '{"ok":true}'),
+      };
+    });
+
+    test('liste commune reçue une fois, mots à confirmer ; pas réimportée si inchangée', () async {
+      final d = dict();
+      final l = WordLearner()..bind('fr', d);
+      var saved = 0;
+      final sync = WordSync(store: store, learner: l, http: http, onLearnedChanged: () => saved++);
+      final t0 = DateTime(2026, 11, 29, 12);
+      final r = await sync.run(now: t0);
+      expect(r.imported, 2);
+      expect(r.fixes, 1);
+      expect(d.contains('daenor'), isTrue);
+      expect(l.isConfirmed('fr', 'daenor'), isFalse);
+      expect(store.sharedWordsCount, 2);
+      expect(saved, 1);
+      // Moins de 20 h après : rien n'est téléchargé.
+      calls.clear();
+      await sync.run(now: t0.add(const Duration(hours: 5)));
+      expect(calls, isEmpty);
+      // Le lendemain, même liste : téléchargée mais pas réimportée.
+      final r2 = await sync.run(now: t0.add(const Duration(hours: 21)));
+      expect(r2.imported, 0);
+      expect(saved, 1);
+      // Partage désactivé par défaut : rien n'est envoyé.
+      expect(calls.any((c) => c.startsWith('POST')), isFalse);
+    });
+
+    test('partage accepté : liste anonyme envoyée, pas renvoyée sans changement', () async {
+      final d = dict();
+      final l = WordLearner()..bind('fr', d);
+      for (final t in ['Merci Arya.', 'Viens Arya.', 'Non Arya.', 'Oui Arya.', 'Va Arya.', 'Tu es Arya.']) {
+        l.observe('fr', t, dict: d, readings: [OcrReading(t), OcrReading(t)]);
+      }
+      store.shareWordsOnline = true;
+      store.useSharedWords = false;
+      final sync = WordSync(store: store, learner: l, http: http, appVersion: '1.0.115');
+      final t0 = DateTime(2026, 11, 29, 12);
+      final r = await sync.run(now: t0);
+      expect(r.uploaded, isTrue);
+      final post = calls.firstWhere((c) => c.startsWith('POST /v1/packs'));
+      final sent = WordPack.parse(post.substring('POST /v1/packs '.length));
+      expect(sent.source, store.shareId);
+      expect(sent.langs['fr']!.words.keys, ['arya']);
+      expect(post.contains('merci'), isFalse); // aucune phrase
+      // Le lendemain, rien de nouveau : pas d'envoi.
+      calls.clear();
+      final r2 = await sync.run(now: t0.add(const Duration(hours: 21)));
+      expect(r2.uploaded, isFalse);
+      expect(calls.any((c) => c.startsWith('POST')), isFalse);
+      // 8 jours plus tard : renvoyée (le relais oublie au bout de 400 jours).
+      final r3 = await sync.run(now: t0.add(const Duration(days: 8)));
+      expect(r3.uploaded, isTrue);
+    });
+
+    test('relais pas en ligne ou envois suspendus : rien n\'est envoyé', () async {
+      final l = WordLearner()..bind('fr', dict());
+      store.shareWordsOnline = true;
+      final sync = WordSync(store: store, learner: l, http: http);
+      for (final c in [
+        '{"format":"voxliso-shared-config","version":1,"relay":"","upload":false}',
+        '{"format":"voxliso-shared-config","version":1,"relay":"https://r.workers.dev","upload":false}',
+        '{"format":"voxliso-shared-config","version":1,"relay":"http://r.workers.dev","upload":true}',
+        'pas du json',
+      ]) {
+        answers['GET /sairus95/VoxLiso/main/shared/config.json'] = (status: 200, body: c);
+        final r = await sync.run(force: true);
+        expect(r.uploaded, isFalse);
+        expect(r.message, contains('pas encore disponible'));
+      }
+      expect(calls.any((c) => c.startsWith('POST')), isFalse);
+    });
+
+    test('partage arrêté : liste effacée du relais, réessayé sans réseau', () async {
+      final l = WordLearner()..bind('fr', dict());
+      store.wordsUploadHash = 'deja-envoye';
+      final sync = WordSync(store: store, learner: l, http: http);
+      answers.remove('DELETE /v1/packs');
+      expect(await sync.deleteRemote(), isFalse);
+      expect(store.wordsUploadHash, 'deja-envoye');
+      answers['DELETE /v1/packs'] = (status: 200, body: '{"ok":true}');
+      await sync.run(force: true); // réessai à la synchronisation suivante
+      expect(calls.where((c) => c.startsWith('DELETE')).length, 2);
+      expect(calls.last.contains(store.shareId), isTrue);
+      expect(store.wordsUploadHash, '');
+    });
+
+    test('pas de réseau ou liste abîmée : pas d\'erreur, apprentissage coupé : rien', () async {
+      final l = WordLearner()..bind('fr', dict());
+      final failing = WordSync(
+          store: store,
+          learner: l,
+          http: (m, u, {body}) async => throw const SocketException('hors ligne'));
+      expect((await failing.run(force: true)).message, contains('pas de réseau'));
+      answers['GET /sairus95/VoxLiso/main/shared/mots-communs.json'] = (status: 200, body: '{"format":"x"}');
+      final r = await WordSync(store: store, learner: l, http: http).run(force: true);
+      expect(r.imported, 0);
+      store.learnWords = false;
+      calls.clear();
+      await WordSync(store: store, learner: l, http: http).run(force: true);
+      expect(calls, isEmpty);
+    });
+
+    test('export du relais relu par l\'outil de fusion', () {
+      final packs = WordPack.parseMany('{"format":"voxliso-words-export","count":2,"packs":['
+          '{"format":"voxliso-words","version":1,"source":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","langs":{"fr":{"words":{"daenor":3}}}},'
+          '{"format":"autre"},'
+          '{"format":"voxliso-words","version":1,"source":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","langs":{"fr":{"words":{"daenor":2}}}}]}');
+      expect(packs.length, 2);
+      final merged = WordPack.merge(packs, created: '2026-11-29');
+      expect(merged.langs['fr']!.words, {'daenor': 2});
+      final again = WordPack.merge(packs, created: '2026-11-30');
+      expect(again.sameContent(merged), isTrue);
+      expect(WordPack.parse(shared).sameContent(merged), isFalse);
+    });
+  });
+}
+
+class _MemoryStore implements WordSyncStore {
+  @override
+  bool learnWords = true;
+  @override
+  bool useSharedWords = true;
+  @override
+  bool shareWordsOnline = false;
+  @override
+  String shareId = 'c0ffee00c0ffee00c0ffee00c0ffee00';
+  @override
+  String sharedWordsHash = '';
+  @override
+  int sharedWordsCount = 0;
+  @override
+  int wordsSyncAt = 0;
+  @override
+  String wordsUploadHash = '';
+  @override
+  int wordsUploadAt = 0;
 }

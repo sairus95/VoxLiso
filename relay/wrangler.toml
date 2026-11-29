@@ -1,0 +1,11 @@
+# Relais des mots appris (voir src/index.js). Mis en ligne par la tâche
+# GitHub « Relais des mots » (.github/workflows/relay.yml) : l'identifiant de
+# l'espace de stockage est rempli au moment de la mise en ligne.
+name = "voxliso-mots"
+main = "src/index.js"
+compatibility_date = "2025-11-01"
+workers_dev = true
+
+[[kv_namespaces]]
+binding = "WORDS"
+id = "__KV_ID__"

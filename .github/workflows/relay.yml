@@ -1,0 +1,106 @@
+# Met en ligne le relais des mots appris (Cloudflare Worker, dossier relay/).
+# Il faut, une seule fois, trois secrets dans GitHub (Settings > Secrets and
+# variables > Actions) :
+#   CLOUDFLARE_API_TOKEN   clé Cloudflare (modèle « Edit Cloudflare Workers »)
+#   CLOUDFLARE_ACCOUNT_ID  identifiant du compte Cloudflare
+#   WORDS_EXPORT_TOKEN     mot de passe long, partagé avec la tâche « Liste commune des mots »
+# Sans eux, la tâche lance seulement les tests du relais.
+name: Relais des mots
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'relay/**'
+      - '.github/workflows/relay.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: relay
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      WORDS_EXPORT_TOKEN: ${{ secrets.WORDS_EXPORT_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Tests du relais
+        run: node relay/test.mjs
+
+      - name: Secrets présents ?
+        id: secrets
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ] || [ -z "$WORDS_EXPORT_TOKEN" ]; then
+            echo "::warning::Secrets CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID ou WORDS_EXPORT_TOKEN absents : relais pas mis en ligne."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Espace de stockage et sous-domaine workers.dev
+        if: steps.secrets.outputs.ok == 'true'
+        id: cf
+        run: |
+          set -euo pipefail
+          api="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID"
+          auth=(-H "Authorization: Bearer $CLOUDFLARE_API_TOKEN")
+          id=$(curl -fsS "${auth[@]}" "$api/storage/kv/namespaces?per_page=100" \
+            | jq -r '.result[] | select(.title=="voxliso-mots") | .id' | head -n1)
+          if [ -z "$id" ]; then
+            id=$(curl -fsS "${auth[@]}" -H 'content-type: application/json' -X POST \
+              "$api/storage/kv/namespaces" -d '{"title":"voxliso-mots"}' | jq -r '.result.id')
+          fi
+          [ -n "$id" ] && [ "$id" != "null" ] || { echo "::error::Espace de stockage KV impossible à créer : vérifiez les droits de la clé (Workers KV Storage : Edit)."; exit 1; }
+          sed -i "s/__KV_ID__/$id/" relay/wrangler.toml
+          sub=$(curl -sS "${auth[@]}" "$api/workers/subdomain" | jq -r '.result.subdomain // empty')
+          if [ -z "$sub" ]; then
+            want="voxliso-$(echo "$CLOUDFLARE_ACCOUNT_ID" | cut -c1-6)"
+            sub=$(curl -sS "${auth[@]}" -H 'content-type: application/json' -X PUT \
+              "$api/workers/subdomain" -d "{\"subdomain\":\"$want\"}" | jq -r '.result.subdomain // empty')
+          fi
+          [ -n "$sub" ] || { echo "::error::Pas de sous-domaine workers.dev : ouvrez une fois « Workers & Pages » dans le tableau de bord Cloudflare, puis relancez cette tâche."; exit 1; }
+          echo "url=https://voxliso-mots.$sub.workers.dev" >> "$GITHUB_OUTPUT"
+
+      - name: Mise en ligne
+        if: steps.secrets.outputs.ok == 'true'
+        working-directory: relay
+        run: |
+          npx --yes wrangler@4 deploy
+          printf '%s' "$WORDS_EXPORT_TOKEN" | npx --yes wrangler@4 secret put EXPORT_TOKEN
+
+      - name: Vérification
+        if: steps.secrets.outputs.ok == 'true'
+        env:
+          URL: ${{ steps.cf.outputs.url }}
+        run: |
+          for i in $(seq 1 20); do
+            if curl -fsS "$URL/v1/health" >/dev/null 2>&1; then break; fi
+            sleep 6
+          done
+          curl -fsS "$URL/v1/health"
+          code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $WORDS_EXPORT_TOKEN" "$URL/v1/packs")
+          [ "$code" = 200 ] || { echo "::error::Le relais répond $code à l'export (clé EXPORT_TOKEN ?)"; exit 1; }
+          echo "Relais en ligne : $URL" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Adresse du relais pour les applications (shared/config.json)
+        if: steps.secrets.outputs.ok == 'true'
+        env:
+          URL: ${{ steps.cf.outputs.url }}
+        run: |
+          jq --arg url "$URL" '.relay = $url | .upload = true' shared/config.json > "$RUNNER_TEMP/config.json"
+          mv "$RUNNER_TEMP/config.json" shared/config.json
+          if git diff --quiet shared/config.json; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add shared/config.json
+          git commit -m "Relais des mots en ligne : $URL"
+          git push

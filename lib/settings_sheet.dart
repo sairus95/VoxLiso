@@ -14,6 +14,7 @@ import 'version.dart';
 import 'voices.dart';
 import 'word_learner.dart';
 import 'word_pack.dart';
+import 'word_sync.dart';
 
 class SettingsSheet extends StatefulWidget {
   const SettingsSheet({
@@ -36,6 +37,7 @@ class SettingsSheet extends StatefulWidget {
     this.update,
     this.learner,
     this.onLearnedChanged,
+    this.wordSync,
   });
 
   final AppSettings settings;
@@ -76,6 +78,9 @@ class SettingsSheet extends StatefulWidget {
   /// quand on en a oublié (pour enregistrer).
   final WordLearner? learner;
   final VoidCallback? onLearnedChanged;
+
+  /// Liste commune (dépôt GitHub) et partage des mots appris.
+  final WordSync? wordSync;
 
   @override
   State<SettingsSheet> createState() => _SettingsSheetState();
@@ -195,6 +200,106 @@ class _SettingsSheetState extends State<SettingsSheet> {
           actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK'))],
         ),
       );
+
+  bool _syncing = false;
+
+  /// Recevoir la liste commune, partager ses mots, synchroniser.
+  List<Widget> _sharedWords(WordSync sync) {
+    final count = s.sharedWordsCount;
+    final lastAt = s.wordsSyncAt == 0 ? null : DateTime.fromMillisecondsSinceEpoch(s.wordsSyncAt);
+    String two(int n) => n.toString().padLeft(2, '0');
+    final when = lastAt == null
+        ? 'jamais synchronisé'
+        : 'dernière synchronisation le ${two(lastAt.day)}/${two(lastAt.month)} à ${lastAt.hour} h ${two(lastAt.minute)}';
+    return [
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text('Recevoir les mots des autres utilisateurs'),
+        subtitle: const Text(
+            'Une fois par jour, VoxLiso télécharge la liste commune : les mots appris sur '
+            'au moins 3 téléphones. Ils arrivent « à confirmer » et sont oubliés si vos '
+            'propres lectures les contredisent.'),
+        value: s.useSharedWords,
+        onChanged: (v) {
+          setState(() => s.useSharedWords = v);
+          if (v) _syncNow(sync);
+        },
+      ),
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text('Partager mes mots appris (anonyme)'),
+        subtitle: const Text(
+            'Une fois par jour, envoie vos mots confirmés et vos erreurs de lecture retenues, '
+            'avec un identifiant tiré au hasard. Jamais de phrase ni de suite de mots. Seuls '
+            'les mots appris sur au moins 3 téléphones sont publiés. Désactiver efface vos mots envoyés.'),
+        value: s.shareWordsOnline,
+        onChanged: (v) => v ? _enableSharing(sync) : _disableSharing(sync),
+      ),
+      Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          children: [
+            Text('Liste commune : $count mot(s), $when.'
+                '${sync.last == null ? '' : '\n${sync.last!.message}'}'),
+            TextButton.icon(
+              onPressed: _syncing ? null : () => _syncNow(sync),
+              icon: _syncing
+                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.sync),
+              label: const Text('Synchroniser maintenant'),
+            ),
+          ],
+        ),
+      ),
+    ];
+  }
+
+  Future<void> _syncNow(WordSync sync) async {
+    setState(() => _syncing = true);
+    await sync.run(force: true);
+    if (mounted) setState(() => _syncing = false);
+  }
+
+  /// Accord explicite avant le premier envoi.
+  Future<void> _enableSharing(WordSync sync) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Partager vos mots appris ?'),
+        content: const Text(
+            'Ce qui est envoyé, une fois par jour au plus : les mots confirmés (noms des '
+            'personnages, des lieux…), les erreurs de lecture retenues et les mots que vous '
+            'avez oubliés, avec un identifiant tiré au hasard, sans lien avec vous ni avec '
+            'votre téléphone.\n\n'
+            'Jamais envoyé : les phrases des sous-titres, les suites de mots, les images, '
+            'votre nom, votre compte ou votre adresse IP (qui n\'est pas gardée).\n\n'
+            'Votre liste n\'est jamais publiée seule : seuls les mots appris sur au moins '
+            '3 téléphones entrent dans la liste commune. Vous pouvez arrêter quand vous '
+            'voulez : vos mots envoyés sont alors effacés.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Non merci')),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Partager')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() => s.shareWordsOnline = true);
+    await _syncNow(sync);
+  }
+
+  Future<void> _disableSharing(WordSync sync) async {
+    setState(() => s.shareWordsOnline = false);
+    final deleted = await sync.deleteRemote();
+    if (!mounted) return;
+    await _message(
+        'Partage arrêté',
+        deleted
+            ? 'Vos mots envoyés ont été effacés du relais.'
+            : 'Plus rien ne sera envoyé. Vos mots déjà envoyés n\'ont pas pu être effacés '
+                'maintenant (pas de réseau ?) : ils le seront à la prochaine connexion.');
+  }
 
   /// Envoie les mots sûrs (confirmés) dans un fichier, par la feuille de partage du téléphone.
   Future<void> _exportWords(WordLearner learner, BuildContext button) async {
@@ -1126,6 +1231,7 @@ class _SettingsSheetState extends State<SettingsSheet> {
           onChanged: (v) => setState(() => s.learnWords = v),
         ),
         if (widget.learner != null && s.learnWords) _learnedRow(widget.learner!),
+        if (widget.wordSync != null && s.learnWords) ..._sharedWords(widget.wordSync!),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('Ignorer le texte fixe'),

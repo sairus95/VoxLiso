@@ -4,9 +4,10 @@ import 'languages.dart';
 import 'voices.dart';
 import 'version.dart';
 import 'word_pack.dart';
+import 'word_sync.dart';
 
 /// Réglages de l'application, conservés entre deux utilisations.
-class AppSettings {
+class AppSettings implements WordSyncStore {
   AppSettings._(this._prefs);
 
   final SharedPreferences _prefs;
@@ -268,6 +269,7 @@ class AppSettings {
   set spellFix(bool v) => _prefs.setBool('spellFix', v);
 
   /// Apprendre les mots des films (noms, erreurs de lecture, suites de mots).
+  @override
   bool get learnWords => _prefs.getBool('learnWords') ?? true;
   set learnWords(bool v) => _prefs.setBool('learnWords', v);
 
@@ -278,6 +280,7 @@ class AppSettings {
   /// Identifiant anonyme, tiré au hasard, de cette installation : il sert
   /// seulement à compter les téléphones différents quand on fusionne des
   /// listes de mots partagées (voir word_pack.dart). Nouveau après « Tout oublier ».
+  @override
   String get shareId {
     var id = _prefs.getString('shareId') ?? '';
     if (id.isEmpty) {
@@ -288,6 +291,37 @@ class AppSettings {
   }
 
   void resetShareId() => _prefs.remove('shareId');
+
+  /// Recevoir la liste commune des mots (dépôt GitHub), une fois par jour.
+  @override
+  bool get useSharedWords => _prefs.getBool('useSharedWords') ?? true;
+  set useSharedWords(bool v) => _prefs.setBool('useSharedWords', v);
+
+  /// Partager ses mots appris (anonyme) : désactivé tant que l'utilisateur n'a pas accepté.
+  @override
+  bool get shareWordsOnline => _prefs.getBool('shareWordsOnline') ?? false;
+  set shareWordsOnline(bool v) => _prefs.setBool('shareWordsOnline', v);
+
+  @override
+  String get sharedWordsHash => _prefs.getString('sharedWordsHash') ?? '';
+  @override
+  set sharedWordsHash(String v) => _prefs.setString('sharedWordsHash', v);
+  @override
+  int get sharedWordsCount => _prefs.getInt('sharedWordsCount') ?? 0;
+  @override
+  set sharedWordsCount(int v) => _prefs.setInt('sharedWordsCount', v);
+  @override
+  int get wordsSyncAt => _prefs.getInt('wordsSyncAt') ?? 0;
+  @override
+  set wordsSyncAt(int v) => _prefs.setInt('wordsSyncAt', v);
+  @override
+  String get wordsUploadHash => _prefs.getString('wordsUploadHash') ?? '';
+  @override
+  set wordsUploadHash(String v) => _prefs.setString('wordsUploadHash', v);
+  @override
+  int get wordsUploadAt => _prefs.getInt('wordsUploadAt') ?? 0;
+  @override
+  set wordsUploadAt(int v) => _prefs.setInt('wordsUploadAt', v);
 
   /// Zoom de la caméra.
   double get zoom => _prefs.getDouble('zoom') ?? 1.0;
