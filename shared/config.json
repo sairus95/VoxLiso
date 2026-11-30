@@ -1,6 +1,6 @@
 {
   "format": "voxliso-shared-config",
   "version": 1,
-  "relay": "",
-  "upload": false
+  "relay": "https://voxliso-mots.voxliso-18e9c4.workers.dev",
+  "upload": true
 }

@@ -302,6 +302,10 @@ class AppSettings implements WordSyncStore {
   bool get shareWordsOnline => _prefs.getBool('shareWordsOnline') ?? false;
   set shareWordsOnline(bool v) => _prefs.setBool('shareWordsOnline', v);
 
+  /// La question « Partager vos mots appris ? » a déjà été posée (premier lancement).
+  bool get shareWordsAsked => _prefs.getBool('shareWordsAsked') ?? false;
+  set shareWordsAsked(bool v) => _prefs.setBool('shareWordsAsked', v);
+
   @override
   String get sharedWordsHash => _prefs.getString('sharedWordsHash') ?? '';
   @override

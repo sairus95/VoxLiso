@@ -270,17 +270,8 @@ class _SettingsSheetState extends State<SettingsSheet> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Partager vos mots appris ?'),
-        content: const Text(
-            'Ce qui est envoyé, une fois par jour au plus : les mots confirmés (noms des '
-            'personnages, des lieux…), les erreurs de lecture retenues et les mots que vous '
-            'avez oubliés, avec un identifiant tiré au hasard, sans lien avec vous ni avec '
-            'votre téléphone.\n\n'
-            'Jamais envoyé : les phrases des sous-titres, les suites de mots, les images, '
-            'votre nom, votre compte ou votre adresse IP (qui n\'est pas gardée).\n\n'
-            'Votre liste n\'est jamais publiée seule : seuls les mots appris sur au moins '
-            '3 téléphones entrent dans la liste commune. Vous pouvez arrêter quand vous '
-            'voulez : vos mots envoyés sont alors effacés.'),
+        title: const Text(kShareWordsTitle),
+        content: const SingleChildScrollView(child: Text(kShareWordsExplanation)),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Non merci')),
           TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Partager')),
@@ -288,6 +279,7 @@ class _SettingsSheetState extends State<SettingsSheet> {
       ),
     );
     if (ok != true || !mounted) return;
+    s.shareWordsAsked = true;
     setState(() => s.shareWordsOnline = true);
     await _syncNow(sync);
   }

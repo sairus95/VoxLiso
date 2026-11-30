@@ -1903,6 +1903,14 @@ void main() {
       expect(calls, isEmpty);
     });
 
+    test('question du partage : une seule fois, seulement si utile', () {
+      expect(shouldAskShareWords(asked: false, learnWords: true, sharing: false), isTrue);
+      expect(shouldAskShareWords(asked: true, learnWords: true, sharing: false), isFalse);
+      expect(shouldAskShareWords(asked: false, learnWords: false, sharing: false), isFalse);
+      expect(shouldAskShareWords(asked: false, learnWords: true, sharing: true), isFalse);
+      expect(kShareWordsExplanation, contains('Jamais envoyé'));
+    });
+
     test('export du relais relu par l\'outil de fusion', () {
       final packs = WordPack.parseMany('{"format":"voxliso-words-export","count":2,"packs":['
           '{"format":"voxliso-words","version":1,"source":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","langs":{"fr":{"words":{"daenor":3}}}},'

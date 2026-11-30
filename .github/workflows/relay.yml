@@ -46,33 +46,67 @@ jobs:
             echo "ok=true" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Clé et compte Cloudflare
+        if: steps.secrets.outputs.ok == 'true'
+        id: account
+        run: |
+          set -uo pipefail
+          cf="https://api.cloudflare.com/client/v4"
+          auth=(-H "Authorization: Bearer $CLOUDFLARE_API_TOKEN")
+          status=$(curl -sS "${auth[@]}" "$cf/user/tokens/verify" | jq -r '.result.status // empty')
+          if [ "$status" != "active" ]; then
+            echo "::error::Clé Cloudflare refusée (secret CLOUDFLARE_API_TOKEN) : recopiez-la, sans espace ni retour à la ligne."
+            exit 1
+          fi
+          ids=$(curl -sS "${auth[@]}" "$cf/accounts?per_page=50" | jq -r '.result[]?.id')
+          given=$(printf '%s' "$CLOUDFLARE_ACCOUNT_ID" | tr -d '[:space:]')
+          if printf '%s\n' "$ids" | grep -qx "$given"; then
+            account="$given"
+          elif [ "$(printf '%s\n' "$ids" | grep -c .)" = 1 ]; then
+            account="$ids"
+            echo "::warning::Le secret CLOUDFLARE_ACCOUNT_ID ne correspond pas au compte de la clé : c'est le compte de la clé qui est utilisé. Vous pouvez corriger le secret (32 chiffres et lettres de l'adresse dash.cloudflare.com/…)."
+          else
+            echo "::error::Le secret CLOUDFLARE_ACCOUNT_ID ne correspond à aucun compte accessible avec cette clé ($(printf '%s\n' "$ids" | grep -c .) compte(s))."
+            exit 1
+          fi
+          echo "::add-mask::$account"
+          echo "id=$account" >> "$GITHUB_OUTPUT"
+
       - name: Espace de stockage et sous-domaine workers.dev
         if: steps.secrets.outputs.ok == 'true'
         id: cf
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ steps.account.outputs.id }}
         run: |
-          set -euo pipefail
+          set -uo pipefail
           api="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID"
           auth=(-H "Authorization: Bearer $CLOUDFLARE_API_TOKEN")
-          id=$(curl -fsS "${auth[@]}" "$api/storage/kv/namespaces?per_page=100" \
-            | jq -r '.result[] | select(.title=="voxliso-mots") | .id' | head -n1)
+          fail() { echo "::error::$1 : $(printf '%s' "$2" | jq -c '.errors // .' 2>/dev/null || printf '%s' "$2")"; exit 1; }
+          list=$(curl -sS "${auth[@]}" "$api/storage/kv/namespaces?per_page=100")
+          [ "$(printf '%s' "$list" | jq -r '.success')" = true ] || fail "Espaces de stockage KV illisibles (droit « Stockage KV de Workers : Modifier » ?)" "$list"
+          id=$(printf '%s' "$list" | jq -r '.result[] | select(.title=="voxliso-mots") | .id' | head -n1)
           if [ -z "$id" ]; then
-            id=$(curl -fsS "${auth[@]}" -H 'content-type: application/json' -X POST \
-              "$api/storage/kv/namespaces" -d '{"title":"voxliso-mots"}' | jq -r '.result.id')
+            made=$(curl -sS "${auth[@]}" -H 'content-type: application/json' -X POST \
+              "$api/storage/kv/namespaces" -d '{"title":"voxliso-mots"}')
+            id=$(printf '%s' "$made" | jq -r '.result.id // empty')
+            [ -n "$id" ] || fail "Espace de stockage KV impossible à créer" "$made"
           fi
-          [ -n "$id" ] && [ "$id" != "null" ] || { echo "::error::Espace de stockage KV impossible à créer : vérifiez les droits de la clé (Workers KV Storage : Edit)."; exit 1; }
           sed -i "s/__KV_ID__/$id/" relay/wrangler.toml
           sub=$(curl -sS "${auth[@]}" "$api/workers/subdomain" | jq -r '.result.subdomain // empty')
           if [ -z "$sub" ]; then
-            want="voxliso-$(echo "$CLOUDFLARE_ACCOUNT_ID" | cut -c1-6)"
-            sub=$(curl -sS "${auth[@]}" -H 'content-type: application/json' -X PUT \
-              "$api/workers/subdomain" -d "{\"subdomain\":\"$want\"}" | jq -r '.result.subdomain // empty')
+            want="voxliso-$(printf '%s' "$CLOUDFLARE_ACCOUNT_ID" | cut -c1-6)"
+            made=$(curl -sS "${auth[@]}" -H 'content-type: application/json' -X PUT \
+              "$api/workers/subdomain" -d "{\"subdomain\":\"$want\"}")
+            sub=$(printf '%s' "$made" | jq -r '.result.subdomain // empty')
+            [ -n "$sub" ] || fail "Pas de sous-domaine workers.dev : ouvrez une fois « Workers et Pages » dans le tableau de bord Cloudflare, puis relancez cette tâche" "$made"
           fi
-          [ -n "$sub" ] || { echo "::error::Pas de sous-domaine workers.dev : ouvrez une fois « Workers & Pages » dans le tableau de bord Cloudflare, puis relancez cette tâche."; exit 1; }
           echo "url=https://voxliso-mots.$sub.workers.dev" >> "$GITHUB_OUTPUT"
 
       - name: Mise en ligne
         if: steps.secrets.outputs.ok == 'true'
         working-directory: relay
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ steps.account.outputs.id }}
         run: |
           npx --yes wrangler@4 deploy
           printf '%s' "$WORDS_EXPORT_TOKEN" | npx --yes wrangler@4 secret put EXPORT_TOKEN
@@ -89,7 +123,22 @@ jobs:
           curl -fsS "$URL/v1/health"
           code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $WORDS_EXPORT_TOKEN" "$URL/v1/packs")
           [ "$code" = 200 ] || { echo "::error::Le relais répond $code à l'export (clé EXPORT_TOKEN ?)"; exit 1; }
-          echo "Relais en ligne : $URL" >> "$GITHUB_STEP_SUMMARY"
+          # Essai complet : une liste de test envoyée, retrouvée dans l'export, puis effacée.
+          # Les listes du stockage KV peuvent mettre jusqu'à une minute à se mettre à jour.
+          src=ffffffffffffffffffffffffffffffff
+          del() { curl -fsS -X DELETE -H 'content-type: application/json' -d "{\"source\":\"$src\"}" "$URL/v1/packs" >/dev/null; }
+          seen() { curl -fsS -H "Authorization: Bearer $WORDS_EXPORT_TOKEN" "$URL/v1/packs" \
+            | jq "[.packs[] | select(.source==\"$src\")] | length"; }
+          del # reste d'un essai précédent
+          test="{\"format\":\"voxliso-words\",\"version\":1,\"source\":\"$src\",\"app\":\"0\",\"langs\":{\"fr\":{\"words\":{\"essaivoxliso\":1}}}}"
+          code=$(curl -s -o "$RUNNER_TEMP/post.json" -w '%{http_code}' -X POST -H 'content-type: application/json' -d "$test" "$URL/v1/packs")
+          [ "$code" = 200 ] || { echo "::error::Envoi d'essai refusé ($code) : $(cat "$RUNNER_TEMP/post.json")"; exit 1; }
+          ok=0; for i in $(seq 1 20); do [ "$(seen)" = 1 ] && { ok=1; break; }; sleep 6; done
+          [ "$ok" = 1 ] || { del; echo "::error::Liste d'essai absente de l'export après 2 minutes"; exit 1; }
+          del
+          ok=0; for i in $(seq 1 20); do [ "$(seen)" = 0 ] && { ok=1; break; }; sleep 6; done
+          [ "$ok" = 1 ] || { echo "::error::Liste d'essai pas effacée après 2 minutes"; exit 1; }
+          echo "Relais en ligne : $URL (envoi, export et effacement vérifiés)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Adresse du relais pour les applications (shared/config.json)
         if: steps.secrets.outputs.ok == 'true'
