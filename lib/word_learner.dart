@@ -93,6 +93,9 @@ class WordLearner {
   /// Ajoute la base de départ d'une langue (suites de mots courantes).
   void setBase(String lang, BaseLanguageModel base) => _bases[lang] = base;
 
+  /// Base de départ d'une langue, si elle est chargée.
+  BaseLanguageModel? baseOf(String lang) => _bases[lang];
+
   /// Derniers sous-titres appris : un même sous-titre redit ne compte pas deux fois.
   final List<String> _recent = [];
 
