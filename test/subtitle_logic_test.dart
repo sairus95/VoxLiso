@@ -25,6 +25,7 @@ import 'package:voxliso/translator.dart';
 import 'package:voxliso/version.dart';
 import 'package:voxliso/voices.dart';
 import 'package:voxliso/language_model.dart';
+import 'package:voxliso/phrase_book.dart';
 import 'package:voxliso/word_learner.dart';
 import 'package:voxliso/word_pack.dart';
 import 'package:voxliso/word_sync.dart';
@@ -1983,6 +1984,55 @@ void main() {
       expect(SpellFixer.fix('je ne sais. Pais', d, lang: 'fr', context: ctx), 'je ne sais. Pis');
       // Sans mot à corriger, rien ne change.
       expect(SpellFixer.fix('je ne sais pas', d, lang: 'fr', context: ctx), 'je ne sais pas');
+    });
+  });
+
+  group('Bouts de phrase et enchaînements de mots (30/11/2026)', () {
+    final fr = WordList.fromWords([
+      'je', 'ne', 'sais', 'sait', 'pas', 'que', 'tu', 'fais', 'qu', 'est', 'ce', 'ca', 'va', 'il',
+      'a', 'la', 'clé', "aujourd'hui", 'demain', 'déjà', 'deja', 'fini',
+    ]);
+    final book = PhraseBook.build('fr');
+
+    test('un mot mal lu dans une expression connue est réparé grâce à ses voisins', () {
+      expect(book.fix("qu'est-ce qne tu fais", fr), "qu'est-ce que tu fais");
+      expect(book.fix("Qu'est-ce qne tu fais ?", fr), "Qu'est-ce que tu fais ?");
+      expect(book.fix('- Je ne sals pas.', fr), '- Je ne sais pas.');
+    });
+
+    test('accents remis seulement sur les fautes connues, dans une expression', () {
+      expect(book.fix('Ca va ?', fr), 'Ça va ?');
+      expect(book.fix("C'est deja fini.", fr), "C'est déjà fini.");
+      // « a » est un vrai mot : jamais changé, même à côté de « demain ».
+      expect(book.fix('Il a demain.', fr), 'Il a demain.');
+    });
+
+    test('un mot du dictionnaire n\'est jamais changé, ni à travers une fin de phrase', () {
+      expect(book.fix('je ne sait pas', fr), 'je ne sait pas');
+      expect(book.fix('Il a la clé.', fr), 'Il a la clé.');
+      expect(book.fix('Je ne. Sals pas', fr), 'Je ne. Sals pas');
+      final es = WordList.fromWords(['lo', 'que', 'pasa', 'qué']);
+      expect(PhraseBook.build('es').fix('lo que pasa', es), 'lo que pasa');
+    });
+
+    test('mots coupés en deux recollés', () {
+      expect(book.fix("C'est pour aujour d'hui.", fr), "C'est pour aujourd'hui.");
+      // Deux vrais mots : laissés.
+      expect(book.fix('je sais pas', fr), 'je sais pas');
+    });
+
+    test('suites de 3 mots de la base de départ utilisées comme bouts de phrase', () {
+      final d = WordList.fromWords(['il', 'faut', 'partir', 'partie']);
+      final withBase = PhraseBook.build('xx', base: BaseLanguageModel.parse('il faut partir\t3\n'));
+      expect(withBase.fix('Il faut partlr.', d), 'Il faut partir.');
+      expect(PhraseBook.build('xx').fix('Il faut partlr.', d), 'Il faut partlr.');
+    });
+
+    test('expressions écrites pour les 6 langues principales', () {
+      for (final l in ['fr', 'en', 'de', 'es', 'it', 'pt']) {
+        expect(kExpressions[l], isNotEmpty);
+        expect(PhraseBook.build(l).isEmpty, isFalse);
+      }
     });
   });
 }

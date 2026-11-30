@@ -40,6 +40,7 @@ import 'tutorial.dart';
 import 'version.dart';
 import 'voices.dart';
 import 'language_model.dart';
+import 'phrase_book.dart';
 import 'word_learner.dart';
 import 'word_sync.dart';
 import 'zones.dart';
@@ -125,6 +126,11 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
   /// Mots appris sur les films lus (noms, erreurs de lecture, suites de mots).
   late final WordLearner _learner;
 
+  /// Bouts de phrase connus, par langue (refaits quand la base de départ arrive).
+  final Map<String, PhraseBook> _phraseBooks = {};
+  PhraseBook _phrasesFor(String lang) =>
+      _phraseBooks[lang] ??= PhraseBook.build(lang, base: _learner.baseOf(lang));
+
   /// Liste commune des mots (dépôt GitHub) et partage des mots appris.
   late final WordSync _wordSync;
   Timer? _learnSaveTimer;
@@ -189,7 +195,10 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
       _learner.bind(lang, list);
       // Base de départ du modèle de langue (suites de mots courantes), si la langue en a une.
       BaseLanguageModel.load(lang).then((base) {
-        if (base != null) _learner.setBase(lang, base);
+        if (base != null) {
+          _learner.setBase(lang, base);
+          _phraseBooks.remove(lang);
+        }
       });
     };
     _wordSync = WordSync(
@@ -1212,8 +1221,14 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     }
     // Mots mal lus corrigés avec le dictionnaire de la langue (« corne » -> « come »).
     if (s.spellFix && list != null) {
+      // Bouts de phrase connus d'abord (« qu'est-ce qne tu fais » -> « que »),
+      // puis mot par mot.
       final context = _learner.contextFor(lang);
-      segments = [for (final t in segments) SpellFixer.fix(t, list, lang: lang, context: context)];
+      final phrases = _phrasesFor(lang);
+      segments = [
+        for (final t in segments)
+          SpellFixer.fix(phrases.fix(t, list), list, lang: lang, context: context),
+      ];
     }
     if (s.autoLang && lang != before) {
       s.detectedLang = lang;
