@@ -592,12 +592,25 @@ class _SettingsSheetState extends State<SettingsSheet> {
     ];
   }
 
+  /// Réglage réservé à VoxLiso Plus : cadenas, ouvre l'écran Plus.
+  Widget _lockedRow(ThemeData theme, PlusFeature f) => ListTile(
+        contentPadding: EdgeInsets.zero,
+        title: Text(f.title),
+        subtitle: Text('Avec VoxLiso Plus : ${f.description[0].toLowerCase()}${f.description.substring(1)}'),
+        trailing: Icon(Icons.lock_outline, color: theme.colorScheme.primary),
+        onTap: () => openPlusScreen(context, reason: f),
+      );
+
   String _plusFeatures({bool capital = false}) {
     final list = [
       if (kTranslationEnabled) 'traduction',
       'choix des voix',
       'écran noir pendant la lecture',
       if (Platform.isAndroid) 'lecture de l\'écran du téléphone',
+      if (Platform.isAndroid) 'bips pour cadrer la télé',
+      'repérage automatique',
+      'lecture renforcée',
+      'historique',
     ];
     final text = '${list.sublist(0, list.length - 1).join(', ')} et ${list.last}';
     return capital ? '${text[0].toUpperCase()}${text.substring(1)}' : text;
@@ -1242,7 +1255,9 @@ class _SettingsSheetState extends State<SettingsSheet> {
           value: s.topSubtitles,
           onChanged: (v) => setState(() => s.topSubtitles = v),
         ),
-        if (Platform.isAndroid)
+        if (Platform.isAndroid && !Premium.instance.has(PlusFeature.aimBeeps))
+          _lockedRow(theme, PlusFeature.aimBeeps)
+        else if (Platform.isAndroid)
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Bips pour cadrer la télé'),
@@ -1252,6 +1267,9 @@ class _SettingsSheetState extends State<SettingsSheet> {
             value: s.aimBeeps,
             onChanged: (v) => setState(() => s.aimBeeps = v),
           ),
+        if (!Premium.instance.has(PlusFeature.enhance))
+          _lockedRow(theme, PlusFeature.enhance)
+        else
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('Lecture renforcée'),

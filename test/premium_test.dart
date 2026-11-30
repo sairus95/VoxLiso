@@ -10,4 +10,19 @@ void main() {
       expect(Premium.instance.has(f), isTrue);
     }
   });
+
+  test('bips, repérage, lecture renforcée et historique sont dans VoxLiso Plus', () {
+    expect(
+        PlusFeature.values,
+        containsAll([
+          PlusFeature.aimBeeps,
+          PlusFeature.locator,
+          PlusFeature.enhance,
+          PlusFeature.history,
+        ]));
+    for (final f in PlusFeature.values) {
+      expect(f.title, isNotEmpty);
+      expect(f.description, isNotEmpty);
+    }
+  });
 }

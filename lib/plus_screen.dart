@@ -25,6 +25,8 @@ class PlusScreen extends StatelessWidget {
     final features = [
       for (final f in PlusFeature.values)
         if ((f != PlusFeature.screen || ScreenCapture.isAvailable) &&
+            // Les bips n'existent que sur Android.
+            (f != PlusFeature.aimBeeps || Platform.isAndroid) &&
             // Traduction désactivée pour l'instant : pas proposée.
             (f != PlusFeature.translation || kTranslationEnabled))
           f,
@@ -69,6 +71,10 @@ class PlusScreen extends StatelessWidget {
                           PlusFeature.screen => Icons.smartphone,
                           PlusFeature.blackScreen => Icons.dark_mode,
                           PlusFeature.voices => Icons.record_voice_over,
+                          PlusFeature.aimBeeps => Icons.graphic_eq,
+                          PlusFeature.locator => Icons.center_focus_strong,
+                          PlusFeature.enhance => Icons.auto_fix_high,
+                          PlusFeature.history => Icons.history,
                         },
                         color: kBrandYellow,
                         size: 32,

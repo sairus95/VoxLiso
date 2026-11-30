@@ -488,7 +488,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     final ms = DateTime.now().difference(started).inMilliseconds;
     // Image renforcée, pendant la lecture : chaque image est relue une 2e fois sur
     // la zone agrandie et contrastée, et les deux lectures sont comparées mot à mot.
-    final enhance = s.enhance && _reading;
+    final enhance = s.enhance && _reading && Premium.instance.has(PlusFeature.enhance);
     final found = _handleResult(result, frame.uprightSize, info, ms, feedTracker: !enhance);
     if (!_reading) _aimBeep(found);
     if (!enhance) return;
@@ -533,6 +533,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
   /// texte dans la zone jaune -> bip, d'autant plus aigu qu'il est lisible.
   void _aimBeep(({List<TextLine> all, List<TextLine> inZone, bool fromMirror, List<SeenGeom> geoms}) found) {
     if (!s.aimBeeps || s.screenSource || found.fromMirror || _speech.muted) return;
+    if (!Premium.instance.has(PlusFeature.aimBeeps)) return;
     final hz = aimBeepHz(
       found.inZone.length,
       readabilityFromConfidence([
@@ -1404,6 +1405,10 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
   /// Observe l'écran quelques secondes et place la zone sur le texte qui change.
   Future<void> _startLocate() async {
     if (_locator != null) return;
+    if (!Premium.instance.has(PlusFeature.locator)) {
+      await openPlusScreen(context, reason: PlusFeature.locator);
+      if (!mounted || !Premium.instance.has(PlusFeature.locator)) return;
+    }
     if (s.screenSource && !_reading) {
       await _toggleReading();
       if (!_reading) return;
@@ -1479,14 +1484,21 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
 
   Widget _buildLocateButton() {
     final running = _locator != null;
+    final locked = !Premium.instance.has(PlusFeature.locator);
     final limit = s.screenSource ? 30 : 12;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       OutlinedButton.icon(
         onPressed: running ? _cancelLocate : _startLocate,
-        icon: Icon(running ? Icons.close : Icons.center_focus_strong),
+        icon: Icon(running
+            ? Icons.close
+            : locked
+                ? Icons.lock_outline
+                : Icons.center_focus_strong),
         label: Text(running
             ? 'Repérage… $_locSeconds s (toucher pour annuler)'
-            : 'Repérer les sous-titres'),
+            : locked
+                ? 'Repérer les sous-titres (VoxLiso Plus)'
+                : 'Repérer les sous-titres'),
       ),
       if (running) ...[
         const SizedBox(height: 4),
@@ -1708,6 +1720,12 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
   }
 
   Future<void> _openHistory() async {
+    // Historique : VoxLiso Plus (les phrases sont gardées quand même, elles
+    // apparaissent dès l'achat).
+    if (!Premium.instance.has(PlusFeature.history)) {
+      await openPlusScreen(context, reason: PlusFeature.history);
+      if (!mounted || !Premium.instance.has(PlusFeature.history)) return;
+    }
     await Navigator.of(context).push(MaterialPageRoute<void>(
       builder: (_) => HistoryScreen(
         history: _history,
@@ -2228,7 +2246,9 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
         ]),
         actions: [
           IconButton(
-            tooltip: 'Historique des sous-titres',
+            tooltip: Premium.instance.has(PlusFeature.history)
+                ? 'Historique des sous-titres'
+                : 'Historique des sous-titres (VoxLiso Plus)',
             icon: const Icon(Icons.history),
             onPressed: _openHistory,
           ),

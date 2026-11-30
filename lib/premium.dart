@@ -20,7 +20,21 @@ enum PlusFeature {
           'dans le noir et la batterie dure plus longtemps. Un toucher le rallume.'),
   voices('Choix des voix',
       'Choisir la voix de chaque langue, le moteur de voix et la hauteur, et donner une '
-          'autre voix à chaque personnage dans les dialogues.');
+          'autre voix à chaque personnage dans les dialogues.'),
+  // Demande du 30/11/2026 : « Bips pour cadrer la télé, repérage automatique,
+  // lecture renforcée, Historique dans la version payante ».
+  aimBeeps('Bips pour cadrer la télé',
+      'Avant la lecture, un bip quand du texte est dans la zone jaune : plus il est aigu, '
+          'mieux le texte est lisible. Pour viser la télé sans regarder l\'écran.'),
+  locator('Repérage automatique des sous-titres',
+      'VoxLiso observe l\'écran quelques secondes et place tout seul la zone jaune sur '
+          'les sous-titres.'),
+  enhance('Lecture renforcée',
+      'Chaque image est relue une 2e fois, recadrée, contrastée et agrandie, et les deux '
+          'lectures sont comparées mot à mot : moins d\'erreurs avec les sous-titres jaunes, '
+          'une télé lointaine ou des reflets.'),
+  history('Historique des sous-titres',
+      'Retrouver toutes les phrases lues pour les relire, les réécouter ou les copier.');
 
   const PlusFeature(this.title, this.description);
   final String title;
