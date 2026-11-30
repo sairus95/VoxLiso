@@ -663,13 +663,16 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
 
   /// Exploite le résultat de l'OCR (flux vidéo ou photo) : cadres, diagnostic, lecture.
   /// Renvoie les lignes trouvées et celles retenues dans la zone.
+  /// Sous-titres en haut de l'image : réglage activé et VoxLiso Plus.
+  bool get _topSubtitlesOn => s.topSubtitles && Premium.instance.has(PlusFeature.topSubtitles);
+
   /// Zone miroir de la caméra (sous-titres en haut), si activée.
-  (double, double)? get _cameraMirror => s.topSubtitles ? mirrorBand(_roiTop, _roiBottom) : null;
+  (double, double)? get _cameraMirror => _topSubtitlesOn ? mirrorBand(_roiTop, _roiBottom) : null;
 
   /// Zone miroir de l'écran du téléphone : seulement en plein écran (en
   /// portrait, sous la vidéo, ce sont les commentaires).
   (double, double)? _screenMirror(bool landscape) {
-    if (!s.topSubtitles || !landscape) return null;
+    if (!_topSubtitlesOn || !landscape) return null;
     final (top, bottom) = _screenBand(true);
     return mirrorBand(top, bottom);
   }

@@ -611,6 +611,7 @@ class _SettingsSheetState extends State<SettingsSheet> {
       'repérage automatique',
       'lecture renforcée',
       'historique',
+      'sous-titres en haut de l\'image',
     ];
     final text = '${list.sublist(0, list.length - 1).join(', ')} et ${list.last}';
     return capital ? '${text[0].toUpperCase()}${text.substring(1)}' : text;
@@ -1245,6 +1246,9 @@ class _SettingsSheetState extends State<SettingsSheet> {
           value: s.frame169,
           onChanged: (v) => setState(() => s.frame169 = v),
         ),
+        if (!Premium.instance.has(PlusFeature.topSubtitles))
+          _lockedRow(theme, PlusFeature.topSubtitles)
+        else
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('Sous-titres en haut de l\'image'),

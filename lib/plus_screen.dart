@@ -75,6 +75,7 @@ class PlusScreen extends StatelessWidget {
                           PlusFeature.locator => Icons.center_focus_strong,
                           PlusFeature.enhance => Icons.auto_fix_high,
                           PlusFeature.history => Icons.history,
+                          PlusFeature.topSubtitles => Icons.vertical_align_top,
                         },
                         color: kBrandYellow,
                         size: 32,

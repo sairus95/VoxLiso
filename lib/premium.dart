@@ -34,7 +34,13 @@ enum PlusFeature {
           'lectures sont comparées mot à mot : moins d\'erreurs avec les sous-titres jaunes, '
           'une télé lointaine ou des reflets.'),
   history('Historique des sous-titres',
-      'Retrouver toutes les phrases lues pour les relire, les réécouter ou les copier.');
+      'Retrouver toutes les phrases lues pour les relire, les réécouter ou les copier.'),
+  // Demande du 30/11/2026, 22 h 01 : « Les sous-titres en haut de l'écran, mets-le
+  // dans l'option payante ».
+  topSubtitles('Sous-titres en haut de l\'image',
+      'Quand rien n\'est lu dans la zone jaune, VoxLiso lit aussi la même bande de l\'autre '
+          'côté de l\'image : les sous-titres placés en haut quand le bas est pris par un '
+          'texte, un nom ou un générique.');
 
   const PlusFeature(this.title, this.description);
   final String title;

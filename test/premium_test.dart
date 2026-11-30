@@ -11,7 +11,7 @@ void main() {
     }
   });
 
-  test('bips, repérage, lecture renforcée et historique sont dans VoxLiso Plus', () {
+  test('bips, repérage, lecture renforcée, historique et sous-titres en haut sont dans VoxLiso Plus', () {
     expect(
         PlusFeature.values,
         containsAll([
@@ -19,6 +19,7 @@ void main() {
           PlusFeature.locator,
           PlusFeature.enhance,
           PlusFeature.history,
+          PlusFeature.topSubtitles,
         ]));
     for (final f in PlusFeature.values) {
       expect(f.title, isNotEmpty);
