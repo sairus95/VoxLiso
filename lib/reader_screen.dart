@@ -171,6 +171,9 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     _spell.onLoaded = _learner.bind;
     _wordSync = WordSync(
         store: s, learner: _learner, appVersion: kAppVersion, onLearnedChanged: _saveLearned);
+    // Premier lancement (après le tutoriel) ou première ouverture après la mise
+    // à jour : on demande une fois l'accord pour partager les mots appris.
+    Future.delayed(const Duration(milliseconds: 1500), _askShareWords);
     // Une fois par jour au plus, un peu après l'ouverture (pas pendant le démarrage de la caméra).
     Future.delayed(const Duration(seconds: 20), () {
       if (!_closed) _wordSync.run();
@@ -1217,6 +1220,38 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     }
     if (segs.isEmpty) return;
     await _translateAndSay(lang, segs, firstIndex: firstIndex);
+  }
+
+  /// Demande, une seule fois, l'accord pour partager les mots appris. Pas
+  /// pendant une lecture : la question attend alors l'ouverture suivante.
+  Future<void> _askShareWords() async {
+    if (_closed || !mounted || _reading) return;
+    if (!shouldAskShareWords(
+        asked: s.shareWordsAsked, learnWords: s.learnWords, sharing: s.shareWordsOnline)) {
+      return;
+    }
+    s.shareWordsAsked = true;
+    _announce('$kShareWordsTitle Choisissez Oui, partager, ou Non merci.');
+    final ok = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        title: const Text(kShareWordsTitle),
+        content: const SingleChildScrollView(child: Text(kShareWordsExplanation)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Non merci')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Oui, partager')),
+        ],
+      ),
+    );
+    if (ok != true || _closed) return;
+    s.shareWordsOnline = true;
+    _wordSync.run(force: true);
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Merci ! Vos mots confirmés seront partagés une fois par jour. '
+              'Vous pouvez arrêter dans les Réglages.')));
+    }
   }
 
   /// Apprend les mots d'un sous-titre dit ; enregistré au plus toutes les 30 s.

@@ -198,6 +198,28 @@ class WordSync {
   }
 }
 
+/// Texte de la demande d'accord pour « Partager mes mots appris » (au premier
+/// lancement et dans les réglages).
+const String kShareWordsTitle = 'Partager vos mots appris ?';
+const String kShareWordsExplanation =
+    'Pour que VoxLiso reconnaisse mieux les noms des personnages et les mots des séries, '
+    'les téléphones peuvent mettre en commun ce qu\'ils ont appris.\n\n'
+    'Ce qui est envoyé, une fois par jour au plus : les mots confirmés (noms des '
+    'personnages, des lieux…), les erreurs de lecture retenues et les mots que vous '
+    'avez oubliés, avec un identifiant tiré au hasard, sans lien avec vous ni avec '
+    'votre téléphone.\n\n'
+    'Jamais envoyé : les phrases des sous-titres, les suites de mots, les images, '
+    'votre nom, votre compte ou votre adresse IP (qui n\'est pas gardée).\n\n'
+    'Votre liste n\'est jamais publiée seule : seuls les mots appris sur au moins '
+    '3 téléphones entrent dans la liste commune. Vous pourrez changer d\'avis à tout '
+    'moment dans les Réglages : vos mots envoyés seront alors effacés.';
+
+/// Faut-il poser la question du partage ? Une seule fois (premier lancement, ou
+/// première ouverture après la mise à jour), si l'apprentissage est en service
+/// et que le partage n'est pas déjà accepté.
+bool shouldAskShareWords({required bool asked, required bool learnWords, required bool sharing}) =>
+    !asked && learnWords && !sharing;
+
 typedef HttpResult = ({int status, String body});
 typedef HttpCall = Future<HttpResult> Function(String method, Uri url, {String? body});
 
