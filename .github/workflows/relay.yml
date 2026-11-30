@@ -124,17 +124,20 @@ jobs:
           code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $WORDS_EXPORT_TOKEN" "$URL/v1/packs")
           [ "$code" = 200 ] || { echo "::error::Le relais répond $code à l'export (clé EXPORT_TOKEN ?)"; exit 1; }
           # Essai complet : une liste de test envoyée, retrouvée dans l'export, puis effacée.
-          test='{"format":"voxliso-words","version":1,"source":"ffffffffffffffffffffffffffffffff","app":"0","langs":{"fr":{"words":{"essaivoxliso":1}}}}'
+          # Les listes du stockage KV peuvent mettre jusqu'à une minute à se mettre à jour.
+          src=ffffffffffffffffffffffffffffffff
+          del() { curl -fsS -X DELETE -H 'content-type: application/json' -d "{\"source\":\"$src\"}" "$URL/v1/packs" >/dev/null; }
+          seen() { curl -fsS -H "Authorization: Bearer $WORDS_EXPORT_TOKEN" "$URL/v1/packs" \
+            | jq "[.packs[] | select(.source==\"$src\")] | length"; }
+          del # reste d'un essai précédent
+          test="{\"format\":\"voxliso-words\",\"version\":1,\"source\":\"$src\",\"app\":\"0\",\"langs\":{\"fr\":{\"words\":{\"essaivoxliso\":1}}}}"
           code=$(curl -s -o "$RUNNER_TEMP/post.json" -w '%{http_code}' -X POST -H 'content-type: application/json' -d "$test" "$URL/v1/packs")
           [ "$code" = 200 ] || { echo "::error::Envoi d'essai refusé ($code) : $(cat "$RUNNER_TEMP/post.json")"; exit 1; }
-          curl -fsS -H "Authorization: Bearer $WORDS_EXPORT_TOKEN" "$URL/v1/packs" \
-            | jq -e '.packs[] | select(.source=="ffffffffffffffffffffffffffffffff")' >/dev/null \
-            || { echo "::error::Liste d'essai absente de l'export"; exit 1; }
-          curl -fsS -X DELETE -H 'content-type: application/json' \
-            -d '{"source":"ffffffffffffffffffffffffffffffff"}' "$URL/v1/packs" >/dev/null
-          left=$(curl -fsS -H "Authorization: Bearer $WORDS_EXPORT_TOKEN" "$URL/v1/packs" \
-            | jq '[.packs[] | select(.source=="ffffffffffffffffffffffffffffffff")] | length')
-          [ "$left" = 0 ] || { echo "::error::Liste d'essai pas effacée"; exit 1; }
+          ok=0; for i in $(seq 1 20); do [ "$(seen)" = 1 ] && { ok=1; break; }; sleep 6; done
+          [ "$ok" = 1 ] || { del; echo "::error::Liste d'essai absente de l'export après 2 minutes"; exit 1; }
+          del
+          ok=0; for i in $(seq 1 20); do [ "$(seen)" = 0 ] && { ok=1; break; }; sleep 6; done
+          [ "$ok" = 1 ] || { echo "::error::Liste d'essai pas effacée après 2 minutes"; exit 1; }
           echo "Relais en ligne : $URL (envoi, export et effacement vérifiés)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Adresse du relais pour les applications (shared/config.json)
