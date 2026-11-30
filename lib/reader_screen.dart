@@ -37,6 +37,7 @@ import 'updater.dart';
 import 'tutorial.dart';
 import 'version.dart';
 import 'voices.dart';
+import 'language_model.dart';
 import 'word_learner.dart';
 import 'word_sync.dart';
 import 'zones.dart';
@@ -168,7 +169,13 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     });
     _learner = WordLearner.fromJson(s.learnedWordsJson)..enabled = s.learnWords;
     // Chaque dictionnaire chargé reçoit les mots appris de sa langue.
-    _spell.onLoaded = _learner.bind;
+    _spell.onLoaded = (lang, list) {
+      _learner.bind(lang, list);
+      // Base de départ du modèle de langue (suites de mots courantes), si la langue en a une.
+      BaseLanguageModel.load(lang).then((base) {
+        if (base != null) _learner.setBase(lang, base);
+      });
+    };
     _wordSync = WordSync(
         store: s, learner: _learner, appVersion: kAppVersion, onLearnedChanged: _saveLearned);
     // Premier lancement (après le tutoriel) ou première ouverture après la mise
@@ -1175,7 +1182,8 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     }
     // Mots mal lus corrigés avec le dictionnaire de la langue (« corne » -> « come »).
     if (s.spellFix && list != null) {
-      segments = [for (final t in segments) SpellFixer.fix(t, list, lang: lang)];
+      final context = _learner.contextFor(lang);
+      segments = [for (final t in segments) SpellFixer.fix(t, list, lang: lang, context: context)];
     }
     if (s.autoLang && lang != before) {
       s.detectedLang = lang;

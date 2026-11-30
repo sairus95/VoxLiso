@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'reading_vote.dart';
 import 'spell_fixer.dart';
 import 'text_tools.dart';
+import 'language_model.dart';
 import 'word_pack.dart';
 
 /// Apprentissage des mots, sur le téléphone (demande du 28/11/2026 :
@@ -77,6 +78,7 @@ class WordLearner {
   static const int maxWords = 2000;
   static const int maxFixes = 600;
   static const int maxPairs = 8000;
+  static const int maxTriples = 8000;
   static const int maxBlocked = 1000;
 
   /// Un mot en cours d'apprentissage pas revu depuis autant de jours est oublié.
@@ -84,6 +86,12 @@ class WordLearner {
 
   final Map<String, _Lang> _langs = {};
   final Map<String, WordList> _lists = {};
+
+  /// Bases de départ du modèle de langue (fournies avec l'application).
+  final Map<String, BaseLanguageModel> _bases = {};
+
+  /// Ajoute la base de départ d'une langue (suites de mots courantes).
+  void setBase(String lang, BaseLanguageModel base) => _bases[lang] = base;
 
   /// Derniers sous-titres appris : un même sous-titre redit ne compte pas deux fois.
   final List<String> _recent = [];
@@ -409,29 +417,34 @@ class WordLearner {
     return right;
   }
 
-  /// Suites de deux mots d'un sous-titre net, lu sans désaccord (sans
-  /// traverser une fin de phrase).
+  /// Suites de deux et trois mots d'un sous-titre net, lu sans désaccord
+  /// (sans traverser une fin de phrase).
   void _learnPairs(_Lang l, String text, WordList dict, List<OcrReading> readings) {
     if (!ReadingVote.looksClean(text, dict)) return;
     if (readings.length >= 2) {
       final n = normalizeForCompare(text);
       if (readings.any((r) => normalizeForCompare(r.text) != n)) return;
     }
-    String? prev;
+    String? prev, prev2;
+    void count(Map<String, int> m, String key) {
+      final c = m.remove(key) ?? 0;
+      m[key] = c + 1; // en fin de table : oubliée en dernier
+    }
+
     for (final t in ReadingVote.tokens(text)) {
       final n = normalizeForCompare(t);
       if (n.isEmpty) {
-        prev = null;
+        prev = prev2 = null;
         continue;
       }
-      if (prev != null) {
-        final key = '$prev|$n';
-        final c = l.pairs.remove(key) ?? 0;
-        l.pairs[key] = c + 1;
-      }
-      prev = _sentenceEnd.hasMatch(t) ? null : n;
+      if (prev != null) count(l.pairs, '$prev|$n');
+      if (prev2 != null && prev != null) count(l.triples, '$prev2|$prev|$n');
+      final end = _sentenceEnd.hasMatch(t);
+      prev2 = end ? null : prev;
+      prev = end ? null : n;
     }
-    if (l.pairs.length > maxPairs) l.prunePairs(maxPairs);
+    if (l.pairs.length > maxPairs) _Lang.pruneCounts(l.pairs, maxPairs);
+    if (l.triples.length > maxTriples) _Lang.pruneCounts(l.triples, maxTriples);
   }
 
   // ---------------------------------------------------------------- utiliser
@@ -462,11 +475,15 @@ class WordLearner {
 
   static final RegExp _letterRun = RegExp(r'\p{L}+', unicode: true);
 
-  /// Suites de mots apprises d'une langue (null s'il n'y en a pas encore).
+  /// Suites de mots d'une langue : celles apprises ici (si l'apprentissage
+  /// est en service) et la base de départ fournie avec l'application. Null
+  /// s'il n'y a ni l'une ni l'autre.
   WordContext? contextFor(String lang) {
-    final l = _langs[lang];
-    if (!_enabled || l == null || l.pairs.isEmpty) return null;
-    return _PairContext(l.pairs);
+    final l = _enabled ? _langs[lang] : null;
+    final base = _bases[lang];
+    final learned = l != null && (l.pairs.isNotEmpty || l.triples.isNotEmpty);
+    if (!learned && base == null) return null;
+    return _PairContext(learned ? l!.pairs : const {}, learned ? l!.triples : const {}, base);
   }
 
   // ------------------------------------------------------- voir et oublier
@@ -699,6 +716,9 @@ class _Lang {
   /// « mot|mot suivant » (formes simplifiées) -> nombre de fois.
   final Map<String, int> pairs = {};
 
+  /// « mot|mot|mot » (formes simplifiées) -> nombre de fois.
+  final Map<String, int> triples = {};
+
   /// Mots qui ne seront plus appris (oubliés à la main ou contredits).
   final Set<String> blocked = {};
 
@@ -712,18 +732,18 @@ class _Lang {
   }
 
   /// Trop de suites : on oublie d'abord les plus anciennes vues une seule fois.
-  void prunePairs(int max) {
+  static void pruneCounts(Map<String, int> counts, int max) {
     final target = (max * 0.8).round();
     final once = [
-      for (final e in pairs.entries)
+      for (final e in counts.entries)
         if (e.value == 1) e.key,
     ];
     for (final k in once) {
-      if (pairs.length <= target) break;
-      pairs.remove(k);
+      if (counts.length <= target) break;
+      counts.remove(k);
     }
-    while (pairs.length > target) {
-      pairs.remove(pairs.keys.first);
+    while (counts.length > target) {
+      counts.remove(counts.keys.first);
     }
   }
 
@@ -735,6 +755,7 @@ class _Lang {
         },
         'fixes': {for (final e in fixes.entries) e.key: [e.value.$1, e.value.$2]},
         'pairs': pairs,
+        'triples': triples,
         'blocked': blocked.toList(),
       };
 
@@ -765,6 +786,9 @@ class _Lang {
     (j['pairs'] as Map<String, dynamic>? ?? const {}).forEach((k, v) {
       l.pairs[k] = (v as num).toInt();
     });
+    (j['triples'] as Map<String, dynamic>? ?? const {}).forEach((k, v) {
+      l.triples[k] = (v as num).toInt();
+    });
     for (final w in j['blocked'] as List? ?? const []) {
       l.blocked.add(w as String);
     }
@@ -773,14 +797,28 @@ class _Lang {
 }
 
 class _PairContext implements WordContext {
-  _PairContext(this._pairs);
+  _PairContext(this._pairs, this._triples, this._base);
   final Map<String, int> _pairs;
+  final Map<String, int> _triples;
+  final BaseLanguageModel? _base;
 
-  /// Une suite vue 4 fois ou plus compte entièrement.
+  /// Suite apprise ici : entière à 4 fois. Base de départ : 0,25 à 0,75 selon
+  /// sa fréquence, pour que ce qui est appris sur les films regardés compte plus.
+  static double _score(int? learned, int? base) {
+    final a = learned == null ? 0.0 : (learned >= 4 ? 1.0 : learned / 4);
+    final b = base == null ? 0.0 : base * 0.25;
+    return a > b ? a : b;
+  }
+
   @override
   double follows(String previous, String word) {
-    final c = _pairs['$previous|$word'];
-    if (c == null) return 0;
-    return c >= 4 ? 1 : c / 4;
+    final key = '$previous|$word';
+    return _score(_pairs[key], _base?.pairs[key]);
+  }
+
+  @override
+  double follows3(String first, String second, String word) {
+    final key = '$first|$second|$word';
+    return _score(_triples[key], _base?.triples[key]);
   }
 }

@@ -4,6 +4,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/services.dart' show rootBundle;
 
+import 'reading_vote.dart' show WordContext;
 import 'text_tools.dart';
 
 /// Liste des mots fréquents d'une langue, du plus fréquent au moins fréquent
@@ -125,25 +126,61 @@ class SpellFixer {
 
   /// Corrige [text] avec le dictionnaire [list] ([lang] : expressions
   /// propres à une langue, ex. « s'il te plaît » en français).
-  static String fix(String text, WordList list, {int maxRank = 30000, String lang = ''}) {
+  ///
+  /// Avec [context] (suites de mots de la langue), quand plusieurs mots
+  /// conviennent, celui qui s'enchaîne avec ses voisins est préféré au plus
+  /// courant (« je ne sais pss » -> « pas » plutôt que « pis »).
+  static String fix(String text, WordList list,
+      {int maxRank = 30000, String lang = '', WordContext? context}) {
     if (lang == 'fr') text = text.replaceAllMapped(_silFr, (m) => "${m[1]}'il ");
     final out = StringBuffer();
+    final matches = _token.allMatches(text).toList();
     var last = 0;
-    for (final m in _token.allMatches(text)) {
-      out.write(text.substring(last, m.start));
-      out.write(_fixWord(m.group(0)!, list, maxRank, atSentenceStart: _startsSentence(text, m.start)));
+    String? before, before2;
+    for (var i = 0; i < matches.length; i++) {
+      final m = matches[i];
+      final gap = text.substring(last, m.start);
+      if (_sentenceBreak.hasMatch(gap)) before = before2 = null;
+      out.write(gap);
+      String? after;
+      if (context != null && i + 1 < matches.length) {
+        final next = matches[i + 1];
+        if (!_sentenceBreak.hasMatch(text.substring(m.end, next.start))) {
+          after = _norm(next.group(0)!);
+        }
+      }
+      final fixed = _fixWord(m.group(0)!, list, maxRank,
+          atSentenceStart: _startsSentence(text, m.start),
+          context: context,
+          before2: before2,
+          before: before,
+          after: after);
+      out.write(fixed);
+      final n = _norm(fixed);
+      before2 = n.isEmpty ? null : before;
+      before = n.isEmpty ? null : n;
       last = m.end;
     }
     out.write(text.substring(last));
     return out.toString();
   }
 
+  static final RegExp _sentenceBreak = RegExp(r'[.!?…]');
+
+  /// Forme simplifiée d'un mot (comme celles des suites de mots).
+  static String _norm(String word) => normalizeForCompare(word);
+
   static bool _startsSentence(String text, int index) {
     final before = text.substring(0, index).trimRight();
     return before.isEmpty || _sentenceEnd.hasMatch(before) || before.endsWith('-');
   }
 
-  static String _fixWord(String word, WordList list, int maxRank, {required bool atSentenceStart}) {
+  static String _fixWord(String word, WordList list, int maxRank,
+      {required bool atSentenceStart,
+      WordContext? context,
+      String? before2,
+      String? before,
+      String? after}) {
     if (!_hasLetter.hasMatch(word)) return word; // nombre
     final lower = word.toLowerCase();
     if (lower.length < 3 || list.contains(lower)) return word;
@@ -156,7 +193,20 @@ class SpellFixer {
     if (capitalized && !allCaps && !atSentenceStart && !ocrNoise) return word;
 
     String? best;
-    var bestRank = maxRank;
+    var bestRank = maxRank; // rang à ne pas dépasser
+    var bestScore = double.infinity;
+
+    /// Contexte du mot candidat : 0 sans suite connue, jusqu'à 1 environ.
+    double fit(String c) {
+      if (context == null || (before == null && after == null)) return 0;
+      final n = _norm(c);
+      var f = 0.0;
+      if (before != null) f += context.follows(before, n);
+      if (after != null) f += context.follows(n, after);
+      if (before2 != null && before != null) f += context.follows3(before2, before, n);
+      return f;
+    }
+
     void consider(String candidate) {
       var c = candidate;
       var r = list.rank[c];
@@ -166,9 +216,12 @@ class SpellFixer {
         c = viaNorm;
         r = list.rank[c]!;
       }
-      if (r < bestRank) {
+      if (r >= bestRank) return;
+      // Un mot qui s'enchaîne avec ses voisins passe devant un mot plus courant.
+      final score = r / (1 + 4 * fit(c));
+      if (score < bestScore) {
         best = c;
-        bestRank = r;
+        bestScore = score;
       }
     }
 
