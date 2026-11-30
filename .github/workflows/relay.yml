@@ -123,7 +123,19 @@ jobs:
           curl -fsS "$URL/v1/health"
           code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $WORDS_EXPORT_TOKEN" "$URL/v1/packs")
           [ "$code" = 200 ] || { echo "::error::Le relais répond $code à l'export (clé EXPORT_TOKEN ?)"; exit 1; }
-          echo "Relais en ligne : $URL" >> "$GITHUB_STEP_SUMMARY"
+          # Essai complet : une liste de test envoyée, retrouvée dans l'export, puis effacée.
+          test='{"format":"voxliso-words","version":1,"source":"ffffffffffffffffffffffffffffffff","app":"0","langs":{"fr":{"words":{"essaivoxliso":1}}}}'
+          code=$(curl -s -o "$RUNNER_TEMP/post.json" -w '%{http_code}' -X POST -H 'content-type: application/json' -d "$test" "$URL/v1/packs")
+          [ "$code" = 200 ] || { echo "::error::Envoi d'essai refusé ($code) : $(cat "$RUNNER_TEMP/post.json")"; exit 1; }
+          curl -fsS -H "Authorization: Bearer $WORDS_EXPORT_TOKEN" "$URL/v1/packs" \
+            | jq -e '.packs[] | select(.source=="ffffffffffffffffffffffffffffffff")' >/dev/null \
+            || { echo "::error::Liste d'essai absente de l'export"; exit 1; }
+          curl -fsS -X DELETE -H 'content-type: application/json' \
+            -d '{"source":"ffffffffffffffffffffffffffffffff"}' "$URL/v1/packs" >/dev/null
+          left=$(curl -fsS -H "Authorization: Bearer $WORDS_EXPORT_TOKEN" "$URL/v1/packs" \
+            | jq '[.packs[] | select(.source=="ffffffffffffffffffffffffffffffff")] | length')
+          [ "$left" = 0 ] || { echo "::error::Liste d'essai pas effacée"; exit 1; }
+          echo "Relais en ligne : $URL (envoi, export et effacement vérifiés)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Adresse du relais pour les applications (shared/config.json)
         if: steps.secrets.outputs.ok == 'true'
