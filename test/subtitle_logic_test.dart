@@ -24,6 +24,7 @@ import 'package:voxliso/text_tools.dart';
 import 'package:voxliso/translator.dart';
 import 'package:voxliso/version.dart';
 import 'package:voxliso/voices.dart';
+import 'package:voxliso/language_model.dart';
 import 'package:voxliso/word_learner.dart';
 import 'package:voxliso/word_pack.dart';
 import 'package:voxliso/word_sync.dart';
@@ -1922,6 +1923,66 @@ void main() {
       final again = WordPack.merge(packs, created: '2026-11-30');
       expect(again.sameContent(merged), isTrue);
       expect(WordPack.parse(shared).sameContent(merged), isFalse);
+    });
+  });
+
+  group('Modèle de langue renforcé (30/11/2026)', () {
+    test('base de départ lue : suites de 2 et 3 mots, apostrophes simplifiées', () {
+      final base = BaseLanguageModel.parse("je ne\t3\nje ne sais\t3\nd'un homme\t2\nmauvaise ligne\nun deux trois quatre\t3\n");
+      expect(base.pairs['je|ne'], 3);
+      expect(base.triples['je|ne|sais'], 3);
+      expect(base.pairs['d un|homme'], 2);
+      expect(base.pairs.length, 2);
+      expect(base.triples.length, 1);
+      expect(BaseLanguageModel.languages, containsAll(['fr', 'en', 'de', 'es', 'it']));
+    });
+
+    test('la base sert dès le premier film ; ce qui est appris ici compte plus', () {
+      final l = WordLearner();
+      expect(l.contextFor('fr'), isNull);
+      l.setBase('fr', BaseLanguageModel.parse('ne sais\t2\nje ne sais\t3\n'));
+      final ctx = l.contextFor('fr')!;
+      expect(ctx.follows('ne', 'sais'), 0.5);
+      expect(ctx.follows3('je', 'ne', 'sais'), 0.75);
+      expect(ctx.follows('ne', 'sait'), 0.0);
+      // Apprentissage coupé : la base reste (elle n'est pas apprise).
+      l.enabled = false;
+      expect(l.contextFor('fr')!.follows3('je', 'ne', 'sais'), 0.75);
+    });
+
+    test('suites de 3 mots apprises sur les sous-titres nets', () {
+      final d = WordList.fromWords(['je', 'ne', 'sais', 'pas', 'non', 'oui', 'tu', 'il', 'sait']);
+      final l = WordLearner();
+      for (final t in ['Je ne sais pas.', 'Non, je ne sais pas.', 'Oui, je ne sais pas.', 'Tu sais, je ne sais pas.']) {
+        l.observe('fr', t, dict: d, readings: [OcrReading(t), OcrReading(t)]);
+      }
+      final ctx = l.contextFor('fr')!;
+      expect(ctx.follows3('je', 'ne', 'sais'), 1.0);
+      expect(ctx.follows3('ne', 'sais', 'pas'), 1.0);
+      expect(ctx.follows3('il', 'ne', 'sait'), 0.0);
+      // Mémorisées et relues.
+      final back = WordLearner.fromJson(l.toJson());
+      expect(back.contextFor('fr')!.follows3('je', 'ne', 'sais'), 1.0);
+    });
+
+    test('vote : la suite de 3 mots départage deux vrais mots', () {
+      final d = WordList.fromWords(['je', 'ne', 'sais', 'sait', 'pas']);
+      final readings = [const OcrReading('je ne sait pas'), const OcrReading('je ne sais pas')];
+      expect(ReadingVote.combine(readings, dict: d), 'je ne sait pas');
+      final l = WordLearner()..setBase('fr', BaseLanguageModel.parse('je ne sais\t3\n'));
+      expect(ReadingVote.combine(readings, dict: d, context: l.contextFor('fr')), 'je ne sais pas');
+    });
+
+    test('correction : le mot qui s\'enchaîne passe devant le plus courant', () {
+      final d = WordList.fromWords(['je', 'ne', 'sais', 'pis', 'pas']);
+      expect(SpellFixer.fix('je ne sais pais', d, lang: 'fr'), 'je ne sais pis');
+      final l = WordLearner()..setBase('fr', BaseLanguageModel.parse('sais pas\t3\n'));
+      final ctx = l.contextFor('fr');
+      expect(SpellFixer.fix('je ne sais pais', d, lang: 'fr', context: ctx), 'je ne sais pas');
+      // Pas à travers une fin de phrase.
+      expect(SpellFixer.fix('je ne sais. Pais', d, lang: 'fr', context: ctx), 'je ne sais. Pis');
+      // Sans mot à corriger, rien ne change.
+      expect(SpellFixer.fix('je ne sais pas', d, lang: 'fr', context: ctx), 'je ne sais pas');
     });
   });
 }

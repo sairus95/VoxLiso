@@ -44,6 +44,10 @@ abstract class WordContext {
   /// De 0 à 1 : à quel point [word] suit habituellement [previous]
   /// (formes simplifiées, voir [normalizeForCompare]).
   double follows(String previous, String word);
+
+  /// De 0 à 1 : à quel point [word] suit habituellement [first] puis [second]
+  /// (suite de 3 mots : « je ne » -> « sais » plutôt que « sait »).
+  double follows3(String first, String second, String word);
 }
 
 /// Combine plusieurs lectures d'un même sous-titre (images successives,
@@ -66,10 +70,12 @@ class ReadingVote {
   /// lecture n'est retiré que si les autres sont nettement d'accord).
   static const double _gapVote = 0.8;
 
-  /// Poids des suites de mots apprises ([WordContext]), avec le mot d'avant
-  /// et avec le mot d'après : 0,6 au plus en tout, moins qu'une lecture de
-  /// plus et moins que le dictionnaire.
-  static const double contextWeight = 0.3;
+  /// Poids des suites de mots ([WordContext]) : suites de 2 mots avec le mot
+  /// d'avant et avec le mot d'après (0,25 chacune), suites de 3 mots qui
+  /// finissent ou passent par ce mot (0,2 chacune). 0,9 au plus en tout :
+  /// moins qu'une lecture de plus, le contexte ne fait que départager.
+  static const double contextWeight = 0.25;
+  static const double context3Weight = 0.2;
 
   static final RegExp _spaces = RegExp(r'\s+');
   static final RegExp _letters = RegExp(r'\p{L}+', unicode: true);
@@ -173,8 +179,16 @@ class ReadingVote {
           score += confidenceWeight * confs.reduce((a, b) => a + b) / confs.length;
         }
         if (context != null) {
-          if (out.isNotEmpty) score += contextWeight * context.follows(_norm(out.last), norm);
-          if (k + 1 < pNorm.length) score += contextWeight * context.follows(norm, pNorm[k + 1]);
+          final before = out.isNotEmpty ? _norm(out.last) : null;
+          final after = k + 1 < pNorm.length ? pNorm[k + 1] : null;
+          if (before != null) score += contextWeight * context.follows(before, norm);
+          if (after != null) score += contextWeight * context.follows(norm, after);
+          if (before != null && out.length >= 2) {
+            score += context3Weight * context.follows3(_norm(out[out.length - 2]), before, norm);
+          }
+          if (before != null && after != null) {
+            score += context3Weight * context.follows3(before, norm, after);
+          }
         }
         if (norm == pNorm[k]) score += 0.01; // à égalité : la lecture de référence
         if (score > bestScore) {
