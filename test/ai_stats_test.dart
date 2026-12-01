@@ -1,0 +1,153 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:voxliso/ai_stats.dart';
+import 'package:voxliso/reading_pipeline.dart';
+import 'package:voxliso/reading_vote.dart';
+import 'package:voxliso/spell_fixer.dart';
+import 'package:voxliso/word_learner.dart';
+
+void main() {
+  final dict = WordList.fromWords(['je', 'tu', 'viens', 'la', 'maison', 'merci', 'non', 'oui', 'de', 'à']);
+
+  /// Un film de [n] sous-titres le [day] (mois de décembre 2026).
+  AiSession? film(AiStats st, int day, int n,
+      {String said = 'Je viens de la maison', Map<String, int> counts = const {}, int learned = 0}) {
+    st.startSession(DateTime(2026, 12, day, 20), learnedTotal: 10, forgottenTotal: 2);
+    for (var i = 0; i < n; i++) {
+      st.addSubtitle(said: said, lang: 'fr', dict: dict, counts: counts);
+    }
+    return st.endSession(DateTime(2026, 12, day, 22), learnedTotal: 10 + learned, forgottenTotal: 2);
+  }
+
+  group('Évolution de l\'IA', () {
+    test('une lecture de moins de 10 sous-titres n\'est pas un film', () {
+      final st = AiStats();
+      expect(film(st, 1, 9), isNull);
+      expect(st.sessions, isEmpty);
+      expect(film(st, 1, 10), isNotNull);
+      expect(st.sessions.length, 1);
+    });
+
+    test('mots reconnus, réparations, mots appris et oubliés', () {
+      final st = AiStats();
+      st.startSession(DateTime(2026, 12, 1, 20), learnedTotal: 4, forgottenTotal: 1);
+      for (var i = 0; i < 10; i++) {
+        st.addSubtitle(
+          said: 'Je viens de la rnaison', // 5 mots, 4 reconnus
+          lang: 'fr',
+          dict: dict,
+          counts: {kLearnedFix: 1, kPhrase: i.isEven ? 1 : 0, kCorrection: 2, kPunctuation: 3},
+        );
+      }
+      st.markMisread();
+      final f = st.endSession(DateTime(2026, 12, 1, 21), learnedTotal: 7, forgottenTotal: 2)!;
+      expect(f.subtitles, 10);
+      expect(f.words, 50);
+      expect(f.known, 40);
+      expect(f.knownPercent, 80);
+      expect(f.learnedFixes, 10);
+      expect(f.phrases, 5);
+      expect(f.corrections, 20);
+      expect(f.repairs, 35); // la ponctuation n'est pas une réparation de l'IA
+      expect(f.learned, 3);
+      expect(f.forgotten, 1);
+      expect(f.misreads, 1);
+      expect(f.mainLang, 'fr');
+    });
+
+    test('mots d\'une lettre ignorés ; pas de dictionnaire : seulement les sous-titres', () {
+      final st = AiStats()..startSession(DateTime(2026, 12, 1));
+      st.addSubtitle(said: 'à la maison', lang: 'fr', dict: dict);
+      st.addSubtitle(said: '你好', lang: 'zh', dict: null);
+      for (var i = 0; i < 8; i++) {
+        st.addSubtitle(said: 'oui', lang: 'fr', dict: dict);
+      }
+      final f = st.endSession(DateTime(2026, 12, 1, 1))!;
+      expect(f.words, 10);
+      expect(f.known, 10);
+      expect(f.langs, {'fr': 9, 'zh': 1});
+    });
+
+    test('semaines : du lundi au dimanche, les 8 dernières', () {
+      expect(AiStats.mondayOf(DateTime(2026, 12, 6, 23)), DateTime(2026, 11, 30));
+      expect(AiStats.mondayOf(DateTime(2026, 12, 7)), DateTime(2026, 12, 7));
+      expect(AiStats.mondayOf(DateTime(2027, 1, 1)), DateTime(2026, 12, 28));
+      final st = AiStats();
+      film(st, 1, 10, said: 'Je viens de la rnaison'); // semaine du 30/11 : 80 %
+      film(st, 3, 10, said: 'Je viens de la rnaison');
+      film(st, 8, 10); // semaine du 7/12 : 100 %
+      final ws = st.weeks(now: DateTime(2026, 12, 9));
+      expect(ws.length, 8);
+      expect(ws.last.monday, DateTime(2026, 12, 7));
+      expect(ws.last.films, 1);
+      expect(ws.last.knownPercent, 100);
+      expect(ws[6].monday, DateTime(2026, 11, 30));
+      expect(ws[6].films, 2);
+      expect(ws[6].knownPercent, 80);
+      expect(ws.first.films, 0);
+    });
+
+    test('résumé : comparaison avec la semaine précédente', () {
+      final st = AiStats();
+      expect(st.summary(), contains('Pas encore de film'));
+      film(st, 1, 10, said: 'Je viens de la rnaison', counts: {kCorrection: 1}, learned: 2);
+      expect(st.summary(now: DateTime(2026, 12, 2)), startsWith('Cette semaine : 1 film(s), 80 %'));
+      film(st, 8, 10, counts: {kLearnedFix: 1});
+      final s = st.summary(now: DateTime(2026, 12, 9));
+      expect(s, contains('100 % de mots reconnus (+20 point(s)'));
+      expect(s, contains('10 réparation(s) (100 pour 100 sous-titres)'));
+      expect(s, contains('Aucune lecture signalée'));
+      expect(st.summary(now: DateTime(2026, 12, 16)), startsWith('Pas encore de film cette semaine'));
+    });
+
+    test('enregistrement et relecture ; texte abîmé : statistiques vides', () {
+      final st = AiStats();
+      film(st, 1, 12, counts: {kPhrase: 1}, learned: 1);
+      st.sessions.first.misreads = 2;
+      final back = AiStats.decode(st.encode());
+      expect(back.sessions.length, 1);
+      final f = back.sessions.first;
+      expect(f.start, DateTime(2026, 12, 1, 20));
+      expect(f.end, DateTime(2026, 12, 1, 22));
+      expect(f.subtitles, 12);
+      expect(f.knownPercent, 100);
+      expect(f.phrases, 12);
+      expect(f.learned, 1);
+      expect(f.misreads, 2);
+      expect(f.langs, {'fr': 12});
+      expect(AiStats.decode('{abîmé').sessions, isEmpty);
+      expect(AiStats.decode(null).sessions, isEmpty);
+    });
+
+    test('au plus 300 films gardés', () {
+      final st = AiStats();
+      for (var i = 0; i < AiStats.maxSessions + 5; i++) {
+        film(st, 1 + i % 28, 10);
+      }
+      expect(st.sessions.length, AiStats.maxSessions);
+    });
+
+    test('compteurs de l\'IA : mot appris, puis oublié parce que faux', () {
+      final d = WordList.fromWords(['je', 'tu', 'viens', 'merci', 'non', 'oui', 'elle', 'est', 'va']);
+      OcrReading r(String t) => OcrReading(t);
+      final l = WordLearner();
+      for (final t in ['Arya, viens !', 'Merci Arya.', 'Non, Arya.']) {
+        l.observe('fr', t, dict: d, readings: [r(t), r(t)]);
+      }
+      expect(l.learnedTotal, 1);
+      expect(l.forgottenTotal, 0);
+      var forgotten = <String>[];
+      for (var i = 0; i < 6 && forgotten.isEmpty; i++) {
+        forgotten = l.penalize('fr', 'Merci Arya.');
+      }
+      expect(forgotten, ['arya']);
+      expect(l.forgottenTotal, 1);
+      // « Oublier » à la main n'est pas une erreur de l'IA.
+      for (final t in ['Oui Bran.', 'Elle est Bran.', 'Va Bran.']) {
+        l.observe('fr', t, dict: d, readings: [r(t), r(t)]);
+      }
+      expect(l.learnedTotal, 2);
+      l.forget('fr', 'bran');
+      expect(l.forgottenTotal, 1);
+    });
+  });
+}

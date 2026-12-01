@@ -101,6 +101,10 @@ class WordLearner {
 
   bool _enabled = true;
 
+  /// Compteurs (pas mémorisés) pour « Évolution de l'IA » : mots appris, et
+  /// mots oubliés parce qu'ils étaient faux (contredits ou signalés « Mal lu »).
+  int learnedTotal = 0, forgottenTotal = 0;
+
   /// Apprentissage en service. Arrêté, les mots appris sont aussi retirés des
   /// dictionnaires (pour comparer avec et sans), mais rien n'est effacé.
   bool get enabled => _enabled;
@@ -270,6 +274,7 @@ class WordLearner {
         dict.addLearned(lower, rank: WordList.provisionalRank);
         _lists[lang]?.addLearned(lower, rank: WordList.provisionalRank);
         learned.add(lower);
+        learnedTotal++;
       } else {
         l.candidates[lower] = c;
         if (l.candidates.length > maxCandidates) l.candidates.remove(l.candidates.keys.first);
@@ -323,7 +328,8 @@ class WordLearner {
     return false;
   }
 
-  void _unlearn(_Lang l, String lang, String word, {required bool block}) {
+  void _unlearn(_Lang l, String lang, String word, {required bool block, bool wrong = true}) {
+    if (block && wrong && l.words.containsKey(word)) forgottenTotal++;
     l.words.remove(word);
     l.candidates.remove(word);
     _lists[lang]?.removeLearned(word);
@@ -540,7 +546,7 @@ class WordLearner {
   void forget(String lang, String word) {
     final l = _langs[lang];
     if (l == null) return;
-    _unlearn(l, lang, word.toLowerCase(), block: true);
+    _unlearn(l, lang, word.toLowerCase(), block: true, wrong: false);
   }
 
   /// Oublie tout ce qui a été appris (et les mots bloqués).

@@ -18,6 +18,8 @@ import 'word_learner.dart';
 import 'word_pack.dart';
 import 'word_sync.dart';
 import 'misread.dart';
+import 'ai_stats.dart';
+import 'ai_stats_screen.dart';
 
 class SettingsSheet extends StatefulWidget {
   const SettingsSheet({
@@ -42,6 +44,8 @@ class SettingsSheet extends StatefulWidget {
     this.onLearnedChanged,
     this.wordSync,
     this.misread,
+    this.aiStats,
+    this.onSpeak,
   });
 
   final AppSettings settings;
@@ -88,6 +92,10 @@ class SettingsSheet extends StatefulWidget {
 
   /// Signalements « Mal lu » (taux d'erreur, liste, envoi).
   final MisreadLog? misread;
+
+  /// Évolution de l'IA (films mesurés) et voix pour en écouter le résumé.
+  final AiStats? aiStats;
+  final void Function(String text)? onSpeak;
 
   @override
   State<SettingsSheet> createState() => _SettingsSheetState();
@@ -1429,6 +1437,19 @@ class _SettingsSheetState extends State<SettingsSheet> {
         ),
         if (widget.learner != null && s.learnWords) _learnedRow(widget.learner!),
         if (widget.wordSync != null && s.learnWords) ..._sharedWords(widget.wordSync!),
+        if (widget.aiStats != null) ...[
+          const Divider(),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.insights),
+            title: const Text('Évolution de l\'IA'),
+            subtitle: const Text('Mots reconnus, réparations, mots appris et oubliés, film par film '
+                'et semaine par semaine. Rien n\'est envoyé.'),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+              builder: (_) => AiStatsScreen(stats: widget.aiStats!, onSpeak: widget.onSpeak),
+            )),
+          ),
+        ],
         if (widget.misread != null) ..._misreadSection(widget.misread!),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,

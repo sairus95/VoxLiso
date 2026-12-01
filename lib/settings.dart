@@ -292,6 +292,10 @@ class AppSettings implements WordSyncStore {
 
   void resetShareId() => _prefs.remove('shareId');
 
+  /// Évolution de l'IA : films mesurés (JSON, voir ai_stats.dart).
+  String get aiStatsJson => _prefs.getString('aiStats') ?? '';
+  set aiStatsJson(String v) => _prefs.setString('aiStats', v);
+
   /// Recevoir la liste commune des mots (dépôt GitHub), une fois par jour.
   @override
   bool get useSharedWords => _prefs.getBool('useSharedWords') ?? true;
