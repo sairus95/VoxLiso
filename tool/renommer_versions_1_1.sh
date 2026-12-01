@@ -29,15 +29,19 @@ MAP="
 
 echo "$MAP" | while read -r old new; do
   [ -z "$old" ] && continue
-  id=$(gh api "repos/$REPO/releases/tags/v$old" --jq .id)
-  sha=$(gh api "repos/$REPO/git/ref/tags/v$old" --jq .object.sha)
-  # Une étiquette annotée pointe vers un objet « tag » : prendre le commit.
-  if [ "$(gh api "repos/$REPO/git/ref/tags/v$old" --jq .object.type)" = "tag" ]; then
-    sha=$(gh api "repos/$REPO/git/tags/$sha" --jq .object.sha)
+  # Déjà renommée ? (la release v$old n'existe plus)
+  if ! id=$(gh api "repos/$REPO/releases/tags/v$old" --jq .id 2>/dev/null); then
+    echo "v$old : déjà fait"
+    continue
   fi
-  gh api -X POST "repos/$REPO/git/refs" -f ref="refs/tags/v$new" -f sha="$sha" > /dev/null
-  gh api -X PATCH "repos/$REPO/releases/$id" -f tag_name="v$new" -f name="VoxLiso $new" > /dev/null
-  gh api -X DELETE "repos/$REPO/git/refs/tags/v$old"
+  sha=$(gh api "repos/$REPO/commits/v$old" --jq .sha)
+  # Étiquette créée par GitHub en même temps que la release est déplacée
+  # (créer l'étiquette à part est refusé au jeton de la compilation quand la
+  # version avait modifié les fichiers de .github/workflows).
+  gh api -X PATCH "repos/$REPO/releases/$id" -f tag_name="v$new" \
+    -f target_commitish="$sha" -f name="VoxLiso $new" > /dev/null
+  gh api -X DELETE "repos/$REPO/git/refs/tags/v$old" \
+    || echo "::warning::étiquette v$old pas supprimée (à effacer à la main)"
   echo "v$old -> v$new"
 done
 # La plus récente reste « Latest ».
