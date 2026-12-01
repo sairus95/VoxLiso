@@ -38,8 +38,11 @@ echo "$MAP" | while read -r old new; do
   # Étiquette créée par GitHub en même temps que la release est déplacée
   # (créer l'étiquette à part est refusé au jeton de la compilation quand la
   # version avait modifié les fichiers de .github/workflows).
-  gh api -X PATCH "repos/$REPO/releases/$id" -f tag_name="v$new" \
-    -f target_commitish="$sha" -f name="VoxLiso $new" > /dev/null
+  if ! gh api -X PATCH "repos/$REPO/releases/$id" -f tag_name="v$new" \
+    -f target_commitish="$sha" -f name="VoxLiso $new" > /dev/null; then
+    echo "::warning::v$old pas renommée (à faire à la main sur la page Releases)"
+    continue
+  fi
   gh api -X DELETE "repos/$REPO/git/refs/tags/v$old" \
     || echo "::warning::étiquette v$old pas supprimée (à effacer à la main)"
   echo "v$old -> v$new"

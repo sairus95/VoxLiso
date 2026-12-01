@@ -17,7 +17,7 @@ on:
 jobs:
   version:
     # Numéro de version : 1.1.000, puis 1.1.001, 1.1.002… (3 chiffres).
-    # Le dernier nombre = nombre de versions 1.1 déjà publiées dans « Releases ».
+    # Le dernier nombre = plus grand numéro 1.1 déjà publié dans « Releases » + 1.
     # Pour passer à la 1.2.000 plus tard : changer VERSION_PREFIX ci-dessous.
     runs-on: ubuntu-latest
     permissions:
@@ -41,7 +41,10 @@ jobs:
           fi
       - id: n
         run: |
-          n=$(git ls-remote --tags "${{ github.server_url }}/${{ github.repository }}" "refs/tags/v$VERSION_PREFIX.*" | wc -l)
+          # Plus grand numéro déjà publié + 1 (000 s'il n'y en a pas).
+          last=$(git ls-remote --tags "${{ github.server_url }}/${{ github.repository }}" "refs/tags/v$VERSION_PREFIX.*" \
+            | sed -n "s#.*refs/tags/v$VERSION_PREFIX\.\([0-9]*\)\$#\1#p" | sed 's/^0*//; s/^$/0/' | sort -n | tail -1)
+          if [ -z "$last" ]; then n=0; else n=$((last + 1)); fi
           v=$(printf '%s.%03d' "$VERSION_PREFIX" "$n")
           echo "app=$v" >> "$GITHUB_OUTPUT"
           echo "Version : $v"
