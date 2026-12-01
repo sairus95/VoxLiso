@@ -20,11 +20,25 @@ jobs:
     # Le dernier nombre = nombre de versions 1.1 déjà publiées dans « Releases ».
     # Pour passer à la 1.2.000 plus tard : changer VERSION_PREFIX ci-dessous.
     runs-on: ubuntu-latest
+    permissions:
+      contents: write   # pour renommer les versions (étape ci-dessous)
     env:
       VERSION_PREFIX: "1.1"
     outputs:
       app: ${{ steps.n.outputs.app }}
     steps:
+      - uses: actions/checkout@v4
+      - name: Renommer en 1.1 les versions publiées depuis l'IA (une seule fois)
+        # Ne fait rien dès qu'une version 1.1 existe.
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git ls-remote --tags "${{ github.server_url }}/${{ github.repository }}" "refs/tags/v1.1.*" | grep -q .; then
+            echo "Déjà fait."
+          else
+            REPO="${{ github.repository }}" bash tool/renommer_versions_1_1.sh
+          fi
       - id: n
         run: |
           n=$(git ls-remote --tags "${{ github.server_url }}/${{ github.repository }}" "refs/tags/v$VERSION_PREFIX.*" | wc -l)

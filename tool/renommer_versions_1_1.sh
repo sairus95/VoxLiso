@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Renomme les versions publiées depuis l'intégration de l'IA (apprentissage des
 # mots, v1.0.99 du 28/11/2026) en 1.1.000, 1.1.001… dans « Releases ».
-# À lancer UNE fois, avec `gh` connecté à un compte qui peut écrire dans le
-# dépôt, AVANT d'envoyer sur GitHub le passage à la numérotation 1.1.NNN :
-# la compilation suivante comptera ces 12 versions et publiera la 1.1.012.
+# Lancé une seule fois par la compilation (tâche « version » de
+# .github/workflows/build.yml, sur main), avant le calcul du numéro : la
+# compilation comptera ces 12 versions et publiera la 1.1.012.
 #
 # Seuls le nom de la version et son étiquette (tag) changent. L'APK de chaque
 # version garde le numéro avec lequel il a été compilé (1.0.x) : c'est ce
