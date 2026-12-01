@@ -348,6 +348,9 @@ void main() {
       expect(Updater.isNewer('v1.0.26', '1.0.26'), isFalse);
       expect(Updater.isNewer('v1.0.9', '1.0.10'), isFalse);
       expect(Updater.isNewer('v1.1.0', '1.0.99'), isTrue);
+      expect(Updater.isNewer('v1.1.000', '1.0.127'), isTrue);
+      expect(Updater.isNewer('v1.1.010', '1.1.009'), isTrue);
+      expect(Updater.isNewer('v1.1.000', '1.1.000'), isFalse);
       expect(Updater.isNewer('v1.0.27', 'dev'), isFalse);
       expect(Updater.parseVersion('v2.3.4'), [2, 3, 4]);
     });

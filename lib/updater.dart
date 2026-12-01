@@ -76,7 +76,7 @@ class Updater {
       for (final a in (json['assets'] as List? ?? const [])) {
         if (a is Map && a['name'].toString().toLowerCase().endsWith('.apk')) {
           return UpdateInfo(
-            parseVersion(tag)!.join('.'),
+            tag.trim().replaceFirst('v', ''),
             a['browser_download_url'].toString(),
             (a['size'] as num?)?.toInt() ?? 0,
           );

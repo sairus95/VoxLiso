@@ -15,6 +15,23 @@ on:
   workflow_dispatch:
 
 jobs:
+  version:
+    # Numéro de version : 1.1.000, puis 1.1.001, 1.1.002… (3 chiffres).
+    # Le dernier nombre = nombre de versions 1.1 déjà publiées dans « Releases ».
+    # Pour passer à la 1.2.000 plus tard : changer VERSION_PREFIX ci-dessous.
+    runs-on: ubuntu-latest
+    env:
+      VERSION_PREFIX: "1.1"
+    outputs:
+      app: ${{ steps.n.outputs.app }}
+    steps:
+      - id: n
+        run: |
+          n=$(git ls-remote --tags "${{ github.server_url }}/${{ github.repository }}" "refs/tags/v$VERSION_PREFIX.*" | wc -l)
+          v=$(printf '%s.%03d' "$VERSION_PREFIX" "$n")
+          echo "app=$v" >> "$GITHUB_OUTPUT"
+          echo "Version : $v"
+
   bergamot:
     # Traducteur du téléphone (Bergamot, le traducteur de Firefox) : compilé
     # une fois (≈30 min), puis gardé en cache tant que native/bergamot/ ne
@@ -47,7 +64,7 @@ jobs:
           if-no-files-found: error
 
   android:
-    needs: bergamot
+    needs: [bergamot, version]
     runs-on: ubuntu-latest
     permissions:
       contents: write   # pour publier l'APK dans « Releases »
@@ -109,7 +126,7 @@ jobs:
           fi
       - name: Compiler l'APK
         # Clés DeepL et Azure intégrées à l'APK : lues dans les secrets (vides s'ils n'existent pas).
-        run: flutter build apk --release --dart-define=APP_VERSION=1.0.${{ github.run_number }} --dart-define=DEEPL_KEY=${{ secrets.DEEPL_KEY }} --dart-define=AZURE_TRANSLATOR_KEY=${{ secrets.AZURE_TRANSLATOR_KEY }} --dart-define=AZURE_TRANSLATOR_REGION=${{ secrets.AZURE_TRANSLATOR_REGION }}
+        run: flutter build apk --release --dart-define=APP_VERSION=${{ needs.version.outputs.app }} --dart-define=DEEPL_KEY=${{ secrets.DEEPL_KEY }} --dart-define=AZURE_TRANSLATOR_KEY=${{ secrets.AZURE_TRANSLATOR_KEY }} --dart-define=AZURE_TRANSLATOR_REGION=${{ secrets.AZURE_TRANSLATOR_REGION }}
       - uses: actions/upload-artifact@v4
         with:
           name: voxliso-android
@@ -118,14 +135,15 @@ jobs:
         if: github.ref == 'refs/heads/main'
         run: |
           cp build/app/outputs/flutter-apk/app-release.apk VoxLiso.apk
-          gh release create "v1.0.${{ github.run_number }}" VoxLiso.apk \
-            --title "VoxLiso 1.0.${{ github.run_number }}" \
+          gh release create "v${{ needs.version.outputs.app }}" VoxLiso.apk \
+            --title "VoxLiso ${{ needs.version.outputs.app }}" \
             --notes "Ouvrez cette page sur votre téléphone Android et touchez VoxLiso.apk pour l'installer." \
             --latest
         env:
           GH_TOKEN: ${{ github.token }}
 
   ios:
+    needs: version
     # Vérifie que la version iPhone compile. Pour l'installer sur un iPhone,
     # il faut la signer avec un compte Apple (voir README).
     runs-on: macos-latest
@@ -140,7 +158,7 @@ jobs:
       - run: flutter pub get
       - name: Compiler pour iPhone (sans signature)
         run: |
-          if ! flutter build ios --release --no-codesign --dart-define=APP_VERSION=1.0.${{ github.run_number }} --verbose > ios-build.log 2>&1; then
+          if ! flutter build ios --release --no-codesign --dart-define=APP_VERSION=${{ needs.version.outputs.app }} --verbose > ios-build.log 2>&1; then
             echo "----- Erreurs Xcode -----"
             grep -nE "error:|\*\* BUILD FAILED|Error \(Xcode\)|requires a development team|Signing for" ios-build.log | head -60
             echo "----- Fin du journal -----"
