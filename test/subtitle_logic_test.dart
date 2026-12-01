@@ -4,7 +4,8 @@ import 'package:voxliso/language_detector.dart';
 import 'package:voxliso/aim_beep.dart';
 import 'package:voxliso/zone_profiles.dart';
 import 'package:voxliso/languages.dart';
-import 'dart:io' show SocketException;
+import 'dart:io' show Directory, File, SocketException, ZLibCodec;
+import 'dart:typed_data';
 import 'dart:ui' show Offset, Rect, Size;
 
 import 'package:voxliso/punctuation.dart';
@@ -24,7 +25,9 @@ import 'package:voxliso/text_tools.dart';
 import 'package:voxliso/translator.dart';
 import 'package:voxliso/version.dart';
 import 'package:voxliso/voices.dart';
+import 'package:voxliso/enhance.dart' show rotateGray;
 import 'package:voxliso/language_model.dart';
+import 'package:voxliso/misread.dart';
 import 'package:voxliso/phrase_book.dart';
 import 'package:voxliso/word_learner.dart';
 import 'package:voxliso/word_pack.dart';
@@ -2033,6 +2036,113 @@ void main() {
         expect(kExpressions[l], isNotEmpty);
         expect(PhraseBook.build(l).isEmpty, isFalse);
       }
+    });
+  });
+
+  group('« Mal lu » (01/12/2026)', () {
+    test('image PNG en niveaux de gris lisible', () {
+      final px = Uint8List.fromList([0, 64, 128, 255, 10, 20]);
+      final png = encodeGrayPng(3, 2, px);
+      expect(png.sublist(0, 8), [137, 80, 78, 71, 13, 10, 26, 10]);
+      final bd = ByteData.sublistView(png);
+      expect(String.fromCharCodes(png.sublist(12, 16)), 'IHDR');
+      expect(bd.getUint32(16), 3);
+      expect(bd.getUint32(20), 2);
+      final idatLen = bd.getUint32(33);
+      expect(String.fromCharCodes(png.sublist(37, 41)), 'IDAT');
+      final raw = ZLibCodec().decode(png.sublist(41, 41 + idatLen));
+      expect(raw, [0, 0, 64, 128, 0, 255, 10, 20]);
+      expect(String.fromCharCodes(png.sublist(png.length - 8, png.length - 4)), 'IEND');
+    });
+
+    test('image du capteur remise à l\'endroit', () {
+      // 3 × 2 : a b c / d e f
+      final raw = Uint8List.fromList([1, 2, 3, 4, 5, 6]);
+      final r90 = rotateGray(raw, 3, 2, 90);
+      expect([r90.width, r90.height], [2, 3]);
+      expect(r90.pixels, [4, 1, 5, 2, 6, 3]);
+      final r180 = rotateGray(raw, 3, 2, 180);
+      expect(r180.pixels, [6, 5, 4, 3, 2, 1]);
+      final r270 = rotateGray(raw, 3, 2, 270);
+      expect([r270.width, r270.height], [2, 3]);
+      expect(r270.pixels, [3, 6, 2, 5, 1, 4]);
+      expect(rotateGray(raw, 3, 2, 0).pixels, raw);
+    });
+
+    test('corrections décrites mot par mot', () {
+      expect(describeChanges('correction', 'je ne sais pais', 'je ne sais pas'), ['correction : pais → pas']);
+      expect(describeChanges('x', 'a b', 'a b'), isEmpty);
+      expect(describeChanges('bout de phrase', 'aujour d\'hui', "aujourd'hui"),
+          ["bout de phrase : aujour d'hui → aujourd'hui"]);
+    });
+
+    test('signalements gardés avec leur image, taux d\'erreur, relus, effacés', () async {
+      final dir = await Directory.systemTemp.createTemp('mal-lu');
+      try {
+        final log = await MisreadLog.open(dir);
+        final now = DateTime(2026, 12, 1, 20);
+        for (var i = 0; i < 4; i++) {
+          log.countSaid(now);
+        }
+        log.countSaid(now.subtract(const Duration(days: 10)));
+        await log.add(
+          MisreadReport(time: now, lang: 'fr', mode: 'camera', said: 'Je ne sais pis.', read: 'Je ne sais pais.',
+              readings: ['Je ne sais pais.'], changes: ['correction : pais. → pis.'], image: 'mal-lu-1.png'),
+          png: encodeGrayPng(2, 2, Uint8List(4)),
+        );
+        expect(log.rate(now: now), (1, 4));
+        expect(log.filesToSend().length, 2);
+        expect(await log.filesToSend()[1].exists(), isTrue);
+        final again = await MisreadLog.open(dir);
+        expect(again.reports.single.said, 'Je ne sais pis.');
+        expect(again.reports.single.changes, ['correction : pais. → pis.']);
+        expect(again.rate(now: now), (1, 4));
+        await again.clear();
+        expect(again.reports, isEmpty);
+        expect(await again.filesToSend().first.exists(), isTrue); // le fichier JSON reste
+      } finally {
+        await dir.delete(recursive: true);
+      }
+    });
+
+    test('au plus 200 signalements : les plus anciens et leurs images partent', () async {
+      final dir = await Directory.systemTemp.createTemp('mal-lu');
+      try {
+        final log = MisreadLog(dir);
+        for (var i = 0; i < MisreadLog.maxReports + 2; i++) {
+          await log.add(
+            MisreadReport(time: DateTime(2026, 12, 1, 20, 0, i), lang: 'fr', mode: 'camera', said: '$i', read: '$i',
+                image: 'i$i.png'),
+            png: encodeGrayPng(2, 2, Uint8List(4)),
+          );
+        }
+        expect(log.reports.length, MisreadLog.maxReports);
+        expect(log.reports.first.said, '2');
+        expect(await File('${dir.path}/i0.png').exists(), isFalse);
+        expect(await File('${dir.path}/i2.png').exists(), isTrue);
+      } finally {
+        await dir.delete(recursive: true);
+      }
+    });
+
+    test('l\'IA en tient compte : mots appris de la phrase et erreurs appliquées affaiblis', () {
+      final d = WordList.fromWords(['merci', 'viens', 'non', 'oui', 'va', 'tu', 'es', 'je', 'la', 'maison', 'rentre', 'est', 'elle']);
+      final l = WordLearner();
+      for (final t in ['Merci Zorvan.', 'Viens Zorvan.', 'Non Zorvan.']) {
+        l.observe('fr', t, dict: d, readings: [OcrReading(t), OcrReading(t)]);
+      }
+      for (final t in ['Merci Arya.', 'Viens Arya.', 'Non Arya.', 'Oui Arya.', 'Va Arya.', 'Tu es Arya.']) {
+        l.observe('fr', t, dict: d, readings: [OcrReading(t), OcrReading(t)]);
+      }
+      for (final t in ['je rentre à la maison', 'elle est à la maison']) {
+        l.observe('fr', t, dict: d, readings: [OcrReading(t.replaceFirst('maison', 'rnaison')), OcrReading(t)]);
+      }
+      expect(l.penalize('fr', 'Zorvan et Arya.'), isEmpty);
+      expect(l.penalize('fr', 'Zorvan et Arya !', applied: [('rnaison', 'maison')]), ['zorvan']);
+      expect(d.contains('zorvan'), isFalse); // à confirmer, signalé 2 fois : oublié
+      expect(l.isBlocked('fr', 'zorvan'), isTrue);
+      expect(d.contains('arya'), isTrue); // confirmé 3 fois : tient bon
+      expect(l.applyFixes('fr', 'la rnaison', dict: d), 'la rnaison'); // erreur apprise affaiblie
     });
   });
 }

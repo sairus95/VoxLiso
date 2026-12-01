@@ -171,6 +171,7 @@ class ScreenCaptureService : Service() {
             .setOngoing(true)
             // Pause / Reprendre : VoxLiso décide (voix coupée), puis met à jour la notification.
             .addAction(MainActivity.pauseAction(this, paused))
+            .addAction(MainActivity.misreadAction(this))
             .addAction(Notification.Action.Builder(null, "Arrêter", stop).build())
             .build()
     }

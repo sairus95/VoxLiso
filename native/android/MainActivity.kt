@@ -46,7 +46,7 @@ class MainActivity : FlutterActivity() {
         private const val REQUEST_NOTIFICATIONS = 4343
         private const val ACTION_INSTALL_STATUS = "com.voxliso.voxliso.INSTALL_STATUS"
 
-        /** Boutons de la notification de lecture : extra « do » = pause, resume, stop. */
+        /** Boutons de la notification de lecture : extra « do » = pause, resume, misread, stop. */
         const val ACTION_READING = "com.voxliso.voxliso.READING"
         private const val READING_CHANNEL = "voxliso_reading"
         private const val READING_NOTIFICATION_ID = 8
@@ -57,6 +57,10 @@ class MainActivity : FlutterActivity() {
                 Intent(ACTION_READING).setPackage(context.packageName).putExtra("do", what),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
             )
+
+        /** Bouton « Mal lu » : signale que le dernier sous-titre dit était faux. */
+        fun misreadAction(context: Context): Notification.Action =
+            Notification.Action.Builder(null, "Mal lu", readingIntent(context, "misread", 13)).build()
 
         /** Bouton « Pause » ou « Reprendre » (notification de la caméra ou de l'écran). */
         fun pauseAction(context: Context, paused: Boolean): Notification.Action =
@@ -518,6 +522,7 @@ class MainActivity : FlutterActivity() {
             .setContentIntent(open)
             .setOngoing(true)
             .addAction(pauseAction(this, paused))
+            .addAction(misreadAction(this))
             .addAction(Notification.Action.Builder(null, "Arrêter", readingIntent(this, "stop", 12)).build())
             .build()
         try {

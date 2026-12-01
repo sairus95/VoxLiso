@@ -25,6 +25,8 @@ dependencies:
   # Partager les mots appris (export) et choisir une liste à importer.
   share_plus: ^13.3.1
   file_picker: ^13.4.1
+  # Dossier des signalements « Mal lu » (images des sous-titres).
+  path_provider: ^2.1.5
 
 dev_dependencies:
   flutter_test:
