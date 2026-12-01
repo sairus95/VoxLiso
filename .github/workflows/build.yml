@@ -162,11 +162,16 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add benchmark/history.csv benchmark/courbe.svg
-          if git diff --cached --quiet; then exit 0; fi
-          git commit -m "Banc d'essai de l'IA : version ${{ needs.version.outputs.app }}"
+          # Copie propre de main (la compilation a modifié le dossier de travail) ;
+          # la ligne est ajoutée à l'historique le plus récent.
           for i in 1 2 3; do
-            git fetch --depth=50 origin main && git rebase origin/main && git push origin HEAD:main && exit 0
+            rm -rf /tmp/bench && git fetch --depth=50 origin main && git worktree add --detach /tmp/bench FETCH_HEAD
+            python3 tool/bench/report.py build/benchmark.json /tmp/bench/benchmark/history.csv \
+              /tmp/bench/benchmark/courbe.svg --version "${{ needs.version.outputs.app }}" --save
+            git -C /tmp/bench add benchmark/history.csv benchmark/courbe.svg
+            git -C /tmp/bench commit -q -m "Banc d'essai de l'IA : version ${{ needs.version.outputs.app }}"
+            git -C /tmp/bench push origin HEAD:main && exit 0
+            git worktree remove --force /tmp/bench
             sleep 5
           done
           echo "::warning::Historique du banc d'essai non enregistré (main a changé entre-temps)."
