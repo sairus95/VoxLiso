@@ -105,7 +105,7 @@ Configuration minimale : Android 7.0 ou plus, iOS 15.5 ou plus.
 
 ## VoxLiso Plus et publication dans les boutiques
 
-**VoxLiso Plus** est un achat unique (sans abonnement) qui débloque la **traduction**, le **choix des voix** (voix de chaque langue, moteur, hauteur, une voix par personnage), l'**écran noir pendant la lecture**, la **lecture de l'écran du téléphone** et, depuis le 30/11/2026, les **bips pour cadrer la télé** (Android), le **repérage automatique des sous-titres**, la **lecture renforcée**, l'**historique** (les phrases sont gardées sans Plus et apparaissent dès l'achat) et les **sous-titres en haut de l'image** (zone miroir). La lecture des sous-titres avec la caméra reste gratuite, avec la voix la plus naturelle du téléphone et la vitesse réglable.
+**VoxLiso Plus** est un achat unique (sans abonnement) qui débloque la **traduction**, le **choix des voix** (voix de chaque langue, moteur, hauteur, une voix par personnage), l'**écran noir pendant la lecture**, la **lecture de l'écran du téléphone** et, depuis le 30/11/2026, le **repérage automatique des sous-titres**, la **lecture renforcée**, l'**historique** (les phrases sont gardées sans Plus et apparaissent dès l'achat) et les **sous-titres en haut de l'image** (zone miroir). La lecture des sous-titres avec la caméra reste gratuite, avec la voix la plus naturelle du téléphone, la vitesse réglable et les **bips pour cadrer la télé** (de nouveau gratuits depuis le 01/12/2026).
 
 - Seule la **version des boutiques** (compilée avec `--dart-define=STORE_BUILD=true`) demande l'achat. L'APK publié sur GitHub et les compilations sur l'ordinateur ont toutes les fonctions débloquées.
 - Produit à créer, avec l'identifiant **`voxliso_plus`** (produit **non consommable**) :

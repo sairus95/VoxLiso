@@ -607,7 +607,6 @@ class _SettingsSheetState extends State<SettingsSheet> {
       'choix des voix',
       'écran noir pendant la lecture',
       if (Platform.isAndroid) 'lecture de l\'écran du téléphone',
-      if (Platform.isAndroid) 'bips pour cadrer la télé',
       'repérage automatique',
       'lecture renforcée',
       'historique',
@@ -1259,9 +1258,7 @@ class _SettingsSheetState extends State<SettingsSheet> {
           value: s.topSubtitles,
           onChanged: (v) => setState(() => s.topSubtitles = v),
         ),
-        if (Platform.isAndroid && !Premium.instance.has(PlusFeature.aimBeeps))
-          _lockedRow(theme, PlusFeature.aimBeeps)
-        else if (Platform.isAndroid)
+        if (Platform.isAndroid)
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Bips pour cadrer la télé'),

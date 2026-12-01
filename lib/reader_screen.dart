@@ -549,7 +549,6 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
   /// texte dans la zone jaune -> bip, d'autant plus aigu qu'il est lisible.
   void _aimBeep(({List<TextLine> all, List<TextLine> inZone, bool fromMirror, List<SeenGeom> geoms}) found) {
     if (!s.aimBeeps || s.screenSource || found.fromMirror || _speech.muted) return;
-    if (!Premium.instance.has(PlusFeature.aimBeeps)) return;
     final hz = aimBeepHz(
       found.inZone.length,
       readabilityFromConfidence([

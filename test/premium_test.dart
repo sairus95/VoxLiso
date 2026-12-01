@@ -11,11 +11,12 @@ void main() {
     }
   });
 
-  test('bips, repérage, lecture renforcée, historique et sous-titres en haut sont dans VoxLiso Plus', () {
+  test('repérage, lecture renforcée, historique et sous-titres en haut sont dans VoxLiso Plus', () {
+    // Les bips pour cadrer la télé restent gratuits (application pour non-voyants).
+    expect(PlusFeature.values.map((f) => f.name), isNot(contains('aimBeeps')));
     expect(
         PlusFeature.values,
         containsAll([
-          PlusFeature.aimBeeps,
           PlusFeature.locator,
           PlusFeature.enhance,
           PlusFeature.history,
