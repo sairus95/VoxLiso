@@ -5,6 +5,8 @@ name: Compiler l'application
 
 on:
   push:
+    # Branches seulement : une étiquette (tag) ne relance pas de compilation.
+    branches: ['**']
     # La liste commune des mots et le relais ont leurs propres tâches : les
     # changer ne doit pas publier une nouvelle version de l'application.
     paths-ignore:
@@ -20,25 +22,11 @@ jobs:
     # Le dernier nombre = plus grand numéro 1.1 déjà publié dans « Releases » + 1.
     # Pour passer à la 1.2.000 plus tard : changer VERSION_PREFIX ci-dessous.
     runs-on: ubuntu-latest
-    permissions:
-      contents: write   # pour renommer les versions (étape ci-dessous)
     env:
       VERSION_PREFIX: "1.1"
     outputs:
       app: ${{ steps.n.outputs.app }}
     steps:
-      - uses: actions/checkout@v4
-      - name: Renommer en 1.1 les versions publiées depuis l'IA (une seule fois)
-        # Ne fait rien dès que la 1.1.011 existe ; reprend là où il s'était arrêté.
-        if: github.ref == 'refs/heads/main'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if gh api "repos/${{ github.repository }}/releases/tags/v1.1.011" > /dev/null 2>&1; then
-            echo "Déjà fait."
-          else
-            REPO="${{ github.repository }}" bash tool/renommer_versions_1_1.sh
-          fi
       - id: n
         run: |
           # Plus grand numéro déjà publié + 1 (000 s'il n'y en a pas).

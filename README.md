@@ -77,7 +77,7 @@ Caméra (≈3 images/s) ──► Reconnaissance du texte ──► Zone des sou
 ### Télécharger l'APK Android déjà compilé
 Sur le téléphone Android, ouvrez **https://github.com/sairus95/VoxLiso/releases/latest**, touchez **VoxLiso.apk**, puis autorisez « l'installation depuis cette source ». Chaque modification envoyée sur GitHub recompile l'application et publie une nouvelle version à cette adresse.
 
-**Numéros de version.** Depuis l'intégration de l'IA (apprentissage des mots des films, 28/11/2026), les versions sont numérotées **1.1.000, 1.1.001…** (renommage fait par `tool/renommer_versions_1_1.sh` lors de la première compilation 1.1). Les versions renommées gardent dans l'application le numéro avec lequel elles ont été compilées :
+**Numéros de version.** Depuis l'intégration de l'IA (apprentissage des mots des films, 28/11/2026), les versions sont numérotées **1.1.000, 1.1.001…** (renommées le 01/12/2026). Les versions renommées gardent dans l'application le numéro avec lequel elles ont été compilées :
 
 | Release | Numéro affiché dans l'application | Release | Numéro affiché dans l'application |
 |---|---|---|---|
