@@ -77,6 +77,19 @@ Caméra (≈3 images/s) ──► Reconnaissance du texte ──► Zone des sou
 ### Télécharger l'APK Android déjà compilé
 Sur le téléphone Android, ouvrez **https://github.com/sairus95/VoxLiso/releases/latest**, touchez **VoxLiso.apk**, puis autorisez « l'installation depuis cette source ». Chaque modification envoyée sur GitHub recompile l'application et publie une nouvelle version à cette adresse.
 
+**Numéros de version.** Depuis l'intégration de l'IA (apprentissage des mots des films, 28/11/2026), les versions sont numérotées **1.1.000, 1.1.001…** (renommées le 01/12/2026). Les versions renommées gardent dans l'application le numéro avec lequel elles ont été compilées :
+
+| Release | Numéro affiché dans l'application | Release | Numéro affiché dans l'application |
+|---|---|---|---|
+| 1.1.000 | 1.0.99 | 1.1.006 | 1.0.114 |
+| 1.1.001 | 1.0.101 | 1.1.007 | 1.0.116 |
+| 1.1.002 | 1.0.104 | 1.1.008 | 1.0.118 |
+| 1.1.003 | 1.0.107 | 1.1.009 | 1.0.121 |
+| 1.1.004 | 1.0.109 | 1.1.010 | 1.0.123 |
+| 1.1.005 | 1.0.111 | 1.1.011 | 1.0.127 |
+
+À partir de la 1.1.012, le numéro de la page Releases et celui de l'application sont les mêmes.
+
 ### Option A — Android, compiler sur votre propre compte GitHub
 1. Créez un compte gratuit sur [github.com](https://github.com) et un nouveau dépôt (« New repository »).
 2. Envoyez-y le contenu de ce dossier (bouton « Add file » > « Upload files », glissez tous les fichiers, y compris le dossier `.github`).

@@ -5,6 +5,8 @@ name: Compiler l'application
 
 on:
   push:
+    # Branches seulement : une étiquette (tag) ne relance pas de compilation.
+    branches: ['**']
     # La liste commune des mots et le relais ont leurs propres tâches : les
     # changer ne doit pas publier une nouvelle version de l'application.
     paths-ignore:
@@ -15,6 +17,26 @@ on:
   workflow_dispatch:
 
 jobs:
+  version:
+    # Numéro de version : 1.1.000, puis 1.1.001, 1.1.002… (3 chiffres).
+    # Le dernier nombre = plus grand numéro 1.1 déjà publié dans « Releases » + 1.
+    # Pour passer à la 1.2.000 plus tard : changer VERSION_PREFIX ci-dessous.
+    runs-on: ubuntu-latest
+    env:
+      VERSION_PREFIX: "1.1"
+    outputs:
+      app: ${{ steps.n.outputs.app }}
+    steps:
+      - id: n
+        run: |
+          # Plus grand numéro déjà publié + 1 (000 s'il n'y en a pas).
+          last=$(git ls-remote --tags "${{ github.server_url }}/${{ github.repository }}" "refs/tags/v$VERSION_PREFIX.*" \
+            | sed -n "s#.*refs/tags/v$VERSION_PREFIX\.\([0-9]*\)\$#\1#p" | sed 's/^0*//; s/^$/0/' | sort -n | tail -1)
+          if [ -z "$last" ]; then n=0; else n=$((last + 1)); fi
+          v=$(printf '%s.%03d' "$VERSION_PREFIX" "$n")
+          echo "app=$v" >> "$GITHUB_OUTPUT"
+          echo "Version : $v"
+
   bergamot:
     # Traducteur du téléphone (Bergamot, le traducteur de Firefox) : compilé
     # une fois (≈30 min), puis gardé en cache tant que native/bergamot/ ne
@@ -47,7 +69,7 @@ jobs:
           if-no-files-found: error
 
   android:
-    needs: bergamot
+    needs: [bergamot, version]
     runs-on: ubuntu-latest
     permissions:
       contents: write   # pour publier l'APK dans « Releases »
@@ -113,8 +135,8 @@ jobs:
         # n'existent pas). Jamais passées au paquet Play Store.
         run: >
           flutter build apk --release
-          --build-name=1.0.${{ github.run_number }} --build-number=${{ github.run_number }}
-          --dart-define=APP_VERSION=1.0.${{ github.run_number }}
+          --build-name=${{ needs.version.outputs.app }} --build-number=${{ github.run_number }}
+          --dart-define=APP_VERSION=${{ needs.version.outputs.app }}
           --dart-define=DEEPL_KEY=${{ secrets.DEEPL_KEY }}
           --dart-define=AZURE_TRANSLATOR_KEY=${{ secrets.AZURE_TRANSLATOR_KEY }}
           --dart-define=AZURE_TRANSLATOR_REGION=${{ secrets.AZURE_TRANSLATOR_REGION }}
@@ -145,8 +167,8 @@ jobs:
           # permission retirée du paquet boutique (mise à jour intégrée inactive avec STORE_BUILD).
           sed -i '/android.permission.REQUEST_INSTALL_PACKAGES/d' android/app/src/main/AndroidManifest.xml
           flutter build appbundle --release \
-            --build-name=1.0.${{ github.run_number }} --build-number=${{ github.run_number }} \
-            --dart-define=APP_VERSION=1.0.${{ github.run_number }} \
+            --build-name=${{ needs.version.outputs.app }} --build-number=${{ github.run_number }} \
+            --dart-define=APP_VERSION=${{ needs.version.outputs.app }} \
             --dart-define=STORE_BUILD=true
           rm -f android/key.properties android/app/upload.jks
           echo "PLAY_AAB=1" >> "$GITHUB_ENV"
@@ -159,14 +181,15 @@ jobs:
         if: github.ref == 'refs/heads/main'
         run: |
           cp build/app/outputs/flutter-apk/app-release.apk VoxLiso.apk
-          gh release create "v1.0.${{ github.run_number }}" VoxLiso.apk \
-            --title "VoxLiso 1.0.${{ github.run_number }}" \
+          gh release create "v${{ needs.version.outputs.app }}" VoxLiso.apk \
+            --title "VoxLiso ${{ needs.version.outputs.app }}" \
             --notes "Ouvrez cette page sur votre téléphone Android et touchez VoxLiso.apk pour l'installer." \
             --latest
         env:
           GH_TOKEN: ${{ github.token }}
 
   ios:
+    needs: version
     # Vérifie que la version iPhone compile. Pour l'installer sur un iPhone,
     # il faut la signer avec un compte Apple (voir README).
     runs-on: macos-latest
@@ -181,7 +204,7 @@ jobs:
       - run: flutter pub get
       - name: Compiler pour iPhone (sans signature)
         run: |
-          if ! flutter build ios --release --no-codesign --dart-define=APP_VERSION=1.0.${{ github.run_number }} --dart-define=STORE_BUILD=true --verbose > ios-build.log 2>&1; then
+          if ! flutter build ios --release --no-codesign --dart-define=APP_VERSION=${{ needs.version.outputs.app }} --dart-define=STORE_BUILD=true --verbose > ios-build.log 2>&1; then
             echo "----- Erreurs Xcode -----"
             grep -nE "error:|\*\* BUILD FAILED|Error \(Xcode\)|requires a development team|Signing for" ios-build.log | head -60
             echo "----- Fin du journal -----"
