@@ -554,6 +554,43 @@ class WordLearner {
     _recent.clear();
   }
 
+  // ------------------------------------------------------------ « Mal lu »
+
+  /// L'utilisateur a signalé que [said] (texte dit) était mal lu : chaque mot
+  /// appris **encore à confirmer** qu'il contient reçoit une contradiction
+  /// (oublié et bloqué si elles l'emportent, comme pour les lectures
+  /// contraires) ; un mot confirmé n'est pas touché (l'erreur vient plus
+  /// sûrement d'un autre mot). Chaque erreur de lecture apprise appliquée
+  /// ([applied] : mal lu, bon mot) perd une voix. Renvoie les mots oubliés.
+  List<String> penalize(String lang, String said, {List<(String, String)> applied = const []}) {
+    final l = _langs[lang];
+    if (!_enabled || l == null) return const [];
+    final forgotten = <String>[];
+    final seen = <String>{};
+    for (final w in _words(said)) {
+      final lower = _core(w).toLowerCase();
+      if (!seen.add(lower)) continue;
+      final info = l.words[lower];
+      if (info == null || info.uses >= confirmUses) continue;
+      final updated = _Word(uses: info.uses, day: info.day, contra: info.contra + 1);
+      l.words[lower] = updated;
+      if (_contradicted(updated)) {
+        _unlearn(l, lang, lower, block: true);
+        forgotten.add(lower);
+      }
+    }
+    for (final (from, to) in applied) {
+      final f = l.fixes[from.toLowerCase()];
+      if (f == null || f.$1 != to.toLowerCase()) continue;
+      if (f.$2 <= 1) {
+        l.fixes.remove(from.toLowerCase());
+      } else {
+        l.fixes[from.toLowerCase()] = (f.$1, f.$2 - 1);
+      }
+    }
+    return forgotten;
+  }
+
   // ------------------------------------------------- partager (export / import)
 
   /// Ce qui est sûr, à partager (voir [WordPack]) : les mots **confirmés**,

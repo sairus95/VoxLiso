@@ -1,5 +1,5 @@
 import 'dart:convert';
-import 'dart:io' show Platform;
+import 'dart:io' show File, Platform;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -17,6 +17,7 @@ import 'voices.dart';
 import 'word_learner.dart';
 import 'word_pack.dart';
 import 'word_sync.dart';
+import 'misread.dart';
 
 class SettingsSheet extends StatefulWidget {
   const SettingsSheet({
@@ -40,6 +41,7 @@ class SettingsSheet extends StatefulWidget {
     this.learner,
     this.onLearnedChanged,
     this.wordSync,
+    this.misread,
   });
 
   final AppSettings settings;
@@ -83,6 +85,9 @@ class SettingsSheet extends StatefulWidget {
 
   /// Liste commune (dépôt GitHub) et partage des mots appris.
   final WordSync? wordSync;
+
+  /// Signalements « Mal lu » (taux d'erreur, liste, envoi).
+  final MisreadLog? misread;
 
   @override
   State<SettingsSheet> createState() => _SettingsSheetState();
@@ -205,6 +210,124 @@ class _SettingsSheetState extends State<SettingsSheet> {
       );
 
   bool _syncing = false;
+
+  /// « Mal lu » : taux d'erreur sur 7 jours, signalements, envoi, effacement.
+  List<Widget> _misreadSection(MisreadLog log) {
+    final (reported, said) = log.rate();
+    String percent(int a, int b) => b == 0 ? '' : ' (${(a * 100 / b).toStringAsFixed(1).replaceAll('.', ',')} %)';
+    final summary = said == 0 && reported == 0
+        ? 'Aucun sous-titre lu ces 7 derniers jours.'
+        : 'Ces 7 derniers jours : $reported signalement(s) pour $said sous-titre(s) lu(s)'
+            '${percent(reported, said)}.';
+    return [
+      const Divider(),
+      Text('Lectures signalées (« Mal lu »)', style: Theme.of(context).textTheme.titleMedium),
+      const SizedBox(height: 4),
+      const Text('Pendant la lecture, touchez « Mal lu » (sur l\'écran ou dans la notification) '
+          'quand vous entendez une erreur : le dernier sous-titre dit est noté, avec ce que '
+          'VoxLiso a lu, ses corrections et, en mode caméra, une image de l\'écran pour voir '
+          'ce qui était vraiment écrit. L\'apprentissage en tient compte. Rien n\'est envoyé '
+          'sans vous.'),
+      const SizedBox(height: 4),
+      Text(summary),
+      Wrap(
+        spacing: 8,
+        children: [
+          if (log.reports.isNotEmpty)
+            TextButton(onPressed: () => _showMisreads(log), child: const Text('Voir les signalements')),
+          if (log.reports.isNotEmpty)
+            Builder(
+              builder: (ctx) => TextButton.icon(
+                onPressed: () => _sendMisreads(log, ctx),
+                icon: const Icon(Icons.ios_share),
+                label: const Text('Envoyer les signalements'),
+              ),
+            ),
+          if (log.reports.isNotEmpty)
+            TextButton(onPressed: () => _clearMisreads(log), child: const Text('Effacer')),
+        ],
+      ),
+    ];
+  }
+
+  Future<void> _showMisreads(MisreadLog log) async {
+    String two(int n) => n.toString().padLeft(2, '0');
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Signalements « Mal lu »'),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              for (final r in log.reports.reversed)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('${two(r.time.day)}/${two(r.time.month)} à ${r.time.hour} h ${two(r.time.minute)}'
+                          ' · ${languageFor(r.lang).label}',
+                          style: const TextStyle(fontWeight: FontWeight.bold)),
+                      Text('Dit : « ${r.said} »'),
+                      if (r.read != r.said) Text('Lu avant corrections : « ${r.read} »'),
+                      for (final c in r.changes) Text('Correction : $c'),
+                      if (r.image != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Image.file(
+                            File('${log.dir.path}/${r.image}'),
+                            semanticLabel: 'Image de l\'écran au moment de la lecture',
+                            errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Fermer'))],
+      ),
+    );
+  }
+
+  Future<void> _sendMisreads(MisreadLog log, BuildContext button) async {
+    await log.save();
+    final files = [for (final f in log.filesToSend()) if (f.existsSync()) XFile(f.path)];
+    if (files.isEmpty) return;
+    final box = button.findRenderObject() as RenderBox?;
+    final origin = box == null ? null : box.localToGlobal(Offset.zero) & box.size;
+    try {
+      await SharePlus.instance.share(ShareParams(
+        files: files,
+        subject: 'VoxLiso : lectures signalées',
+        text: '${log.reports.length} sous-titre(s) signalé(s) « Mal lu » dans VoxLiso '
+            '(fichier misread.json et images de l\'écran).',
+        sharePositionOrigin: origin,
+      ));
+    } catch (e) {
+      await _message('Envoi impossible', 'Les signalements n\'ont pas pu être partagés ($e).');
+    }
+  }
+
+  Future<void> _clearMisreads(MisreadLog log) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Effacer les signalements ?'),
+        content: const Text('Les sous-titres signalés et leurs images seront effacés du téléphone.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Effacer')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await log.clear();
+    if (mounted) setState(() {});
+  }
 
   /// Recevoir la liste commune, partager ses mots, synchroniser.
   List<Widget> _sharedWords(WordSync sync) {
@@ -1306,6 +1429,7 @@ class _SettingsSheetState extends State<SettingsSheet> {
         ),
         if (widget.learner != null && s.learnWords) _learnedRow(widget.learner!),
         if (widget.wordSync != null && s.learnWords) ..._sharedWords(widget.wordSync!),
+        if (widget.misread != null) ..._misreadSection(widget.misread!),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('Ignorer le texte fixe'),

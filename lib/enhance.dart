@@ -210,3 +210,93 @@ EnhancedFrame? _ios(CameraImage image, Rect z) {
     Size(ow.toDouble(), oh.toDouble()),
   );
 }
+
+// ------------------------------------------------ image d'un sous-titre « mal lu »
+
+/// Image en niveaux de gris, « à l'endroit » (un octet par pixel).
+class GraySnapshot {
+  GraySnapshot(this.width, this.height, this.pixels);
+  final int width, height;
+  final Uint8List pixels;
+}
+
+/// Tourne une image en niveaux de gris de [rotation] degrés (0, 90, 180, 270),
+/// dans le même sens que la correspondance capteur -> image « à l'endroit »
+/// de [buildEnhancedInput].
+GraySnapshot rotateGray(Uint8List raw, int w, int h, int rotation) {
+  switch (rotation) {
+    case 90:
+      final out = Uint8List(w * h);
+      for (var y = 0; y < w; y++) {
+        for (var x = 0; x < h; x++) {
+          out[y * h + x] = raw[(h - 1 - x) * w + y];
+        }
+      }
+      return GraySnapshot(h, w, out);
+    case 180:
+      final out = Uint8List(w * h);
+      for (var i = 0; i < w * h; i++) {
+        out[i] = raw[w * h - 1 - i];
+      }
+      return GraySnapshot(w, h, out);
+    case 270:
+      final out = Uint8List(w * h);
+      for (var y = 0; y < w; y++) {
+        for (var x = 0; x < h; x++) {
+          out[y * h + x] = raw[x * w + (w - 1 - y)];
+        }
+      }
+      return GraySnapshot(h, w, out);
+    default:
+      return GraySnapshot(w, h, raw);
+  }
+}
+
+/// Image de la [zone] des sous-titres (fractions de l'image « à l'endroit »),
+/// contrastée, en niveaux de gris, grand côté de [maxSide] pixels au plus :
+/// jointe à un signalement « Mal lu », pour voir ce qui était écrit.
+GraySnapshot? zoneSnapshot(
+  CameraImage image,
+  CameraDescription camera,
+  DeviceOrientation orientation,
+  Rect zone, {
+  int maxSide = 900,
+}) {
+  final z = Rect.fromLTRB(
+    (zone.left - 0.03).clamp(0.0, 1.0).toDouble(),
+    (zone.top - 0.03).clamp(0.0, 1.0).toDouble(),
+    (zone.right + 0.03).clamp(0.0, 1.0).toDouble(),
+    (zone.bottom + 0.03).clamp(0.0, 1.0).toDouble(),
+  );
+  if (z.width <= 0.01 || z.height <= 0.01 || image.planes.isEmpty) return null;
+  final w = image.width, h = image.height;
+  final p = image.planes.first;
+  final ios = Platform.isIOS;
+  if (ios && image.format.group != ImageFormatGroup.bgra8888) return null;
+  var r = 0;
+  if (!ios) {
+    final comp = _degrees[orientation] ?? 0;
+    r = camera.lensDirection == CameraLensDirection.front
+        ? (camera.sensorOrientation + comp) % 360
+        : (camera.sensorOrientation - comp + 360) % 360;
+  }
+  (double, double) toRaw(double u, double v) => switch (r) {
+        90 => (v, 1 - u),
+        180 => (1 - u, 1 - v),
+        270 => (1 - v, u),
+        _ => (u, v),
+      };
+  final a = toRaw(z.left, z.top), b = toRaw(z.right, z.bottom);
+  final x0 = (math.min(a.$1, b.$1) * w).floor().clamp(0, w - 2);
+  final y0 = (math.min(a.$2, b.$2) * h).floor().clamp(0, h - 2);
+  final x1 = (math.max(a.$1, b.$1) * w).ceil().clamp(x0 + 2, w);
+  final y1 = (math.max(a.$2, b.$2) * h).ceil().clamp(y0 + 2, h);
+  final cw = x1 - x0, ch = y1 - y0;
+  final scale = math.min(1.0, maxSide / math.max(cw, ch));
+  final ow = math.max(2, (cw * scale).round()), oh = math.max(2, (ch * scale).round());
+  final gray = ios
+      ? _cropScale(p.bytes, p.bytesPerRow, x0, y0, cw, ch, ow, oh,
+          (s, i) => (s[i] * 29 + s[i + 1] * 150 + s[i + 2] * 77) >> 8, 4)
+      : _cropScale(p.bytes, p.bytesPerRow, x0, y0, cw, ch, ow, oh, (s, i) => s[i], 1);
+  return rotateGray(gray, ow, oh, r);
+}

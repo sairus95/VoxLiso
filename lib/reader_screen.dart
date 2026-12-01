@@ -1,11 +1,12 @@
 import 'dart:async';
-import 'dart:io' show File, Platform;
+import 'dart:io' show Directory, File, Platform;
 import 'dart:math' as math;
 
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import 'aim_beep.dart';
@@ -40,6 +41,7 @@ import 'tutorial.dart';
 import 'version.dart';
 import 'voices.dart';
 import 'language_model.dart';
+import 'misread.dart';
 import 'phrase_book.dart';
 import 'word_learner.dart';
 import 'word_sync.dart';
@@ -126,6 +128,13 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
   /// Mots appris sur les films lus (noms, erreurs de lecture, suites de mots).
   late final WordLearner _learner;
 
+  /// « Mal lu » : dernière image analysée (mode caméra), dernier sous-titre dit,
+  /// dernier signalé, et signalements gardés sur le téléphone.
+  CameraImage? _frameImage;
+  _SaidRecord? _lastSaid;
+  _SaidRecord? _lastReported;
+  MisreadLog? _misread;
+
   /// Bouts de phrase connus, par langue (refaits quand la base de départ arrive).
   final Map<String, PhraseBook> _phraseBooks = {};
   PhraseBook _phrasesFor(String lang) =>
@@ -206,6 +215,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     // Premier lancement (après le tutoriel) ou première ouverture après la mise
     // à jour : on demande une fois l'accord pour partager les mots appris.
     Future.delayed(const Duration(milliseconds: 1500), _askShareWords);
+    _openMisreadLog();
     // Une fois par jour au plus, un peu après l'ouverture (pas pendant le démarrage de la caméra).
     Future.delayed(const Duration(seconds: 20), () {
       if (!_closed) _wordSync.run();
@@ -485,6 +495,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
   Future<void> _processFrame(CameraImage image) async {
     final cam = _camera;
     if (cam == null) return;
+    _frameImage = image; // pour l'image jointe à un « Mal lu »
     final info = describeCameraImage(image);
     final frame = buildInputImage(image, cam, _orientation);
     if (frame == null) {
@@ -915,11 +926,26 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     final whole = full ? text : splitParts(_tracker.lastFull).join(' ');
     // Sous-titre entier : ses mots et ses lectures servent à apprendre.
     final readings = full ? _tracker.lastReadings : const <OcrReading>[];
+    // Image où ce sous-titre a été lu (mode caméra) : calculée seulement si
+    // l'utilisateur signale « Mal lu ».
+    final image = _frameImage, cam = _camera;
+    final crop = _crop;
+    final shot = s.screenSource || image == null || cam == null
+        ? null
+        : (
+            image: image,
+            camera: cam,
+            orientation: _orientation,
+            zone: Rect.fromLTRB(crop.ox, crop.oy, crop.ox + crop.vw, crop.oy + crop.vh),
+          );
+    final allReadings = [for (final r in _tracker.lastReadings) r.text];
     _speakChain = _speakChain
         .then((_) => _speakSubtitle(whole.isEmpty ? text : whole, segments,
             dialogueStart: dialogueStart,
             appearedAt: appearedAt,
-            learnFrom: full ? (text: text, readings: readings) : null))
+            learnFrom: full ? (text: text, readings: readings) : null,
+            shot: shot,
+            readings: allReadings))
         .catchError((Object _) {});
   }
 
@@ -1203,15 +1229,27 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
   Future<void> _speakSubtitle(String fullText, List<String> segments,
       {bool dialogueStart = false,
       DateTime? appearedAt,
-      ({String text, List<OcrReading> readings})? learnFrom}) async {
+      ({String text, List<OcrReading> readings})? learnFrom,
+      _Shot? shot,
+      List<String> readings = const []}) async {
     _appearedAt = appearedAt;
+    final readText = segments.join(' ');
+    final changes = <String>[];
+    final applied = <(String, String)>[];
+    void track(String label, List<String> before, List<String> after) {
+      for (var i = 0; i < before.length && i < after.length; i++) {
+        changes.addAll(describeChanges(label, before[i], after[i]));
+      }
+    }
     final before = _langDetector.current;
     final lang = s.autoLang ? await _langDetector.detect(fullText) : s.lang;
     if (_closed || !_reading) return;
     final list = SpellFixer.languages.contains(lang) ? await _spell.load(lang) : null;
     // Ponctuation mal lue réparée (« Viensl » → « Viens! », « iQué » → « ¿Qué »,
     // « Oui,mais ») : c'est elle qui donne à la voix ses pauses et ses questions.
+    final beforePunct = segments;
     segments = [for (final t in segments) fixPunctuation(t, lang: lang, dict: list)];
+    track('ponctuation', beforePunct, segments);
     if (list != null && s.learnWords) {
       // Apprentissage sur le texte lu (avant correction), puis erreurs de lecture apprises corrigées.
       // Pas quand la langue vient de changer : la détection hésite peut-être,
@@ -1219,7 +1257,17 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
       if (learnFrom != null && (!s.autoLang || before == lang)) {
         _learn(lang, learnFrom.text, learnFrom.readings, list);
       }
+      final beforeFixes = segments;
       segments = [for (final t in segments) _learner.applyFixes(lang, t, dict: list)];
+      track('erreur apprise', beforeFixes, segments);
+      for (var i = 0; i < segments.length; i++) {
+        final a = beforeFixes[i].split(RegExp(r'\s+')), b = segments[i].split(RegExp(r'\s+'));
+        if (a.length != b.length) continue;
+        for (var k = 0; k < a.length; k++) {
+          if (a[k] != b[k]) applied.add((a[k].replaceAll(RegExp(r'[^\p{L}]', unicode: true), ''),
+              b[k].replaceAll(RegExp(r'[^\p{L}]', unicode: true), '')));
+        }
+      }
     }
     // Mots mal lus corrigés avec le dictionnaire de la langue (« corne » -> « come »).
     if (s.spellFix && list != null) {
@@ -1227,11 +1275,25 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
       // puis mot par mot.
       final context = _learner.contextFor(lang);
       final phrases = _phrasesFor(lang);
-      segments = [
-        for (final t in segments)
-          SpellFixer.fix(phrases.fix(t, list), list, lang: lang, context: context),
-      ];
+      final beforePhrases = segments;
+      segments = [for (final t in segments) phrases.fix(t, list)];
+      track('bout de phrase', beforePhrases, segments);
+      final beforeSpell = segments;
+      segments = [for (final t in segments) SpellFixer.fix(t, list, lang: lang, context: context)];
+      track('correction', beforeSpell, segments);
     }
+    // Retenu pour un éventuel « Mal lu », et compté pour le taux d'erreur.
+    _lastSaid = _SaidRecord(
+      time: DateTime.now(),
+      lang: lang,
+      said: segments.join(' '),
+      read: readText,
+      readings: readings,
+      changes: changes,
+      applied: applied,
+      shot: shot,
+    );
+    _misread?.countSaid(DateTime.now());
     if (s.autoLang && lang != before) {
       s.detectedLang = lang;
       if (isReadLanguage(lang)) {
@@ -1275,6 +1337,71 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     }
     if (segs.isEmpty) return;
     await _translateAndSay(lang, segs, firstIndex: firstIndex);
+  }
+
+  Future<void> _openMisreadLog() async {
+    try {
+      final dir = await getApplicationSupportDirectory();
+      final log = await MisreadLog.open(Directory('${dir.path}/mal-lu'));
+      if (!_closed) _misread = log;
+    } catch (_) {}
+  }
+
+  /// « Mal lu » : note le dernier sous-titre dit (texte, lectures, corrections,
+  /// image de l'écran en mode caméra) et confirme à voix haute, pour qu'on
+  /// puisse s'en servir sans regarder l'écran.
+  Future<void> _reportMisread() async {
+    HapticFeedback.mediumImpact();
+    final last = _lastSaid;
+    void tell(String m) => _speech.say(m, locale: 'fr-FR', voice: _primaryVoice('fr'));
+    if (last == null) {
+      tell('Rien à signaler pour le moment.');
+      return;
+    }
+    if (identical(last, _lastReported)) {
+      tell('Déjà signalé.');
+      return;
+    }
+    _lastReported = last;
+    tell('Noté : mal lu.');
+    Uint8List? png;
+    String? name;
+    final shot = last.shot;
+    if (shot != null) {
+      try {
+        final g = zoneSnapshot(shot.image, shot.camera, shot.orientation, shot.zone, maxSide: 1000);
+        if (g != null) {
+          png = encodeGrayPng(g.width, g.height, g.pixels);
+          name = 'mal-lu-${last.time.millisecondsSinceEpoch}.png';
+        }
+      } catch (_) {}
+    }
+    final report = MisreadReport(
+      time: last.time,
+      lang: last.lang,
+      mode: s.screenSource ? 'screen' : 'camera',
+      said: last.said,
+      read: last.read,
+      readings: last.readings,
+      changes: last.changes,
+      image: png == null ? null : name,
+      app: kAppVersion,
+    );
+    var log = _misread;
+    if (log == null) {
+      await _openMisreadLog();
+      log = _misread;
+    }
+    try {
+      await log?.add(report, png: png);
+    } catch (_) {}
+    // L'IA en tient compte : les mots appris et les erreurs apprises de ce
+    // sous-titre perdent de leur confiance.
+    if (s.learnWords) {
+      _learner.penalize(last.lang, last.said, applied: last.applied);
+      _saveLearned();
+    }
+    if (mounted) setState(() {});
   }
 
   /// Demande, une seule fois, l'accord pour partager les mots appris. Pas
@@ -1909,6 +2036,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     _speech.stop();
     WakelockPlus.disable();
     if (_learnSaveTimer != null) _saveLearned();
+    _misread?.save();
     if (s.screenSource) await _screen.stop();
   }
 
@@ -1920,6 +2048,8 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
         _pause();
       case 'resume':
         _resume();
+      case 'misread':
+        _reportMisread();
       case 'stop':
         if (_reading) {
           _stopReadingAsync();
@@ -2186,6 +2316,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
         onResetZone: () => setState(s.resetZones),
         learner: _learner,
         wordSync: _wordSync,
+        misread: _misread,
         onLearnedChanged: _saveLearned,
         update: _update,
         onCheckUpdate: _manualCheckUpdate,
@@ -2454,6 +2585,19 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
             onPressed: _paused ? _resume : _pause,
             icon: Icon(_paused ? Icons.play_arrow : Icons.pause, size: large ? 32 : 24),
             label: Text(_paused ? 'Reprendre' : 'Pause'),
+          ),
+        ),
+        // « Mal lu » : signale le dernier sous-titre dit (aussi dans la notification).
+        const SizedBox(height: 8),
+        SizedBox(
+          height: large ? 64 : 48,
+          child: Semantics(
+            hint: 'Signale que la dernière phrase lue était fausse',
+            child: OutlinedButton.icon(
+              onPressed: _reportMisread,
+              icon: Icon(Icons.flag_outlined, size: large ? 32 : 24),
+              label: const Text('Mal lu'),
+            ),
           ),
         ),
       ],
@@ -2828,4 +2972,29 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
       const Icon(Icons.brightness_high),
     ]);
   }
+}
+
+/// Image où un sous-titre a été lu (mode caméra), pour « Mal lu ».
+typedef _Shot = ({CameraImage image, CameraDescription camera, DeviceOrientation orientation, Rect zone});
+
+/// Dernier sous-titre dit, gardé pour un éventuel « Mal lu ».
+class _SaidRecord {
+  _SaidRecord({
+    required this.time,
+    required this.lang,
+    required this.said,
+    required this.read,
+    required this.readings,
+    required this.changes,
+    required this.applied,
+    this.shot,
+  });
+  final DateTime time;
+  final String lang;
+  final String said;
+  final String read;
+  final List<String> readings;
+  final List<String> changes;
+  final List<(String, String)> applied;
+  final _Shot? shot;
 }
