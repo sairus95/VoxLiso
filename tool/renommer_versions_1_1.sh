@@ -38,6 +38,11 @@ echo "$MAP" | while read -r old new; do
   # Étiquette créée par GitHub en même temps que la release est déplacée
   # (créer l'étiquette à part est refusé au jeton de la compilation quand la
   # version avait modifié les fichiers de .github/workflows).
+  # 1) créer l'étiquette (refusé au jeton de la compilation pour certaines
+  #    versions), 2) y déplacer la release.
+  gh api "repos/$REPO/git/ref/tags/v$new" > /dev/null 2>&1 \
+    || gh api -X POST "repos/$REPO/git/refs" -f ref="refs/tags/v$new" -f sha="$sha" > /dev/null \
+    || true
   if ! gh api -X PATCH "repos/$REPO/releases/$id" -f tag_name="v$new" \
     -f target_commitish="$sha" -f name="VoxLiso $new" > /dev/null; then
     echo "::warning::v$old pas renommée (à faire à la main sur la page Releases)"
@@ -48,5 +53,7 @@ echo "$MAP" | while read -r old new; do
   echo "v$old -> v$new"
 done
 # La plus récente reste « Latest ».
-gh api -X PATCH "repos/$REPO/releases/$(gh api "repos/$REPO/releases/tags/v1.1.011" --jq .id)" -f make_latest=true > /dev/null
+if id=$(gh api "repos/$REPO/releases/tags/v1.1.011" --jq .id 2>/dev/null); then
+  gh api -X PATCH "repos/$REPO/releases/$id" -f make_latest=true > /dev/null || true
+fi
 echo "Terminé."
