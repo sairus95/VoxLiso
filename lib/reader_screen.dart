@@ -9,6 +9,7 @@ import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart
 import 'package:path_provider/path_provider.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
+import 'ai_stats.dart';
 import 'aim_beep.dart';
 import 'camera_input.dart';
 import 'enhance.dart';
@@ -18,6 +19,7 @@ import 'language_detector.dart';
 import 'languages.dart';
 import 'roi_overlay.dart';
 import 'punctuation.dart';
+import 'reading_pipeline.dart';
 import 'reading_vote.dart';
 import 'screen_capture.dart';
 import 'sentence_joiner.dart';
@@ -132,6 +134,20 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
   _SaidRecord? _lastSaid;
   _SaidRecord? _lastReported;
   MisreadLog? _misread;
+
+  /// Évolution de l'IA : un « film » par lecture (rien n'est envoyé).
+  late final AiStats _aiStats = AiStats.decode(s.aiStatsJson);
+
+  void _startAiSession() =>
+      _aiStats.startSession(DateTime.now(),
+          learnedTotal: _learner.learnedTotal, forgottenTotal: _learner.forgottenTotal);
+
+  void _endAiSession() {
+    if (!_aiStats.running) return;
+    final film = _aiStats.endSession(DateTime.now(),
+        learnedTotal: _learner.learnedTotal, forgottenTotal: _learner.forgottenTotal);
+    if (film != null) s.aiStatsJson = _aiStats.encode();
+  }
 
   /// Bouts de phrase connus, par langue (refaits quand la base de départ arrive).
   final Map<String, PhraseBook> _phraseBooks = {};
@@ -1204,52 +1220,33 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     final readText = segments.join(' ');
     final changes = <String>[];
     final applied = <(String, String)>[];
-    void track(String label, List<String> before, List<String> after) {
-      for (var i = 0; i < before.length && i < after.length; i++) {
-        changes.addAll(describeChanges(label, before[i], after[i]));
-      }
-    }
     final before = _langDetector.current;
     final lang = s.autoLang ? await _langDetector.detect(fullText) : s.lang;
     if (_closed || !_reading) return;
     final list = SpellFixer.languages.contains(lang) ? await _spell.load(lang) : null;
     // Ponctuation mal lue réparée (« Viensl » → « Viens! », « iQué » → « ¿Qué »,
     // « Oui,mais ») : c'est elle qui donne à la voix ses pauses et ses questions.
-    final beforePunct = segments;
-    segments = [for (final t in segments) fixPunctuation(t, lang: lang, dict: list)];
-    track('ponctuation', beforePunct, segments);
-    if (list != null && s.learnWords) {
-      // Apprentissage sur le texte lu (avant correction), puis erreurs de lecture apprises corrigées.
-      // Pas quand la langue vient de changer : la détection hésite peut-être,
-      // et ce serait apprendre des mots d'une autre langue.
-      if (learnFrom != null && (!s.autoLang || before == lang)) {
-        _learn(lang, learnFrom.text, learnFrom.readings, list);
-      }
-      final beforeFixes = segments;
-      segments = [for (final t in segments) _learner.applyFixes(lang, t, dict: list)];
-      track('erreur apprise', beforeFixes, segments);
-      for (var i = 0; i < segments.length; i++) {
-        final a = beforeFixes[i].split(RegExp(r'\s+')), b = segments[i].split(RegExp(r'\s+'));
-        if (a.length != b.length) continue;
-        for (var k = 0; k < a.length; k++) {
-          if (a[k] != b[k]) applied.add((a[k].replaceAll(RegExp(r'[^\p{L}]', unicode: true), ''),
-              b[k].replaceAll(RegExp(r'[^\p{L}]', unicode: true), '')));
-        }
-      }
+    if (list != null && s.learnWords && learnFrom != null && (!s.autoLang || before == lang)) {
+      // Apprentissage sur le texte lu (avant correction). Pas quand la langue
+      // vient de changer : la détection hésite peut-être, et ce serait
+      // apprendre des mots d'une autre langue.
+      _learn(lang, learnFrom.text, learnFrom.readings, list);
     }
-    // Mots mal lus corrigés avec le dictionnaire de la langue (« corne » -> « come »).
-    if (s.spellFix && list != null) {
-      // Bouts de phrase connus d'abord (« qu'est-ce qne tu fais » -> « que »),
-      // puis mot par mot.
-      final context = _learner.contextFor(lang);
-      final phrases = _phrasesFor(lang);
-      final beforePhrases = segments;
-      segments = [for (final t in segments) phrases.fix(t, list)];
-      track('bout de phrase', beforePhrases, segments);
-      final beforeSpell = segments;
-      segments = [for (final t in segments) SpellFixer.fix(t, list, lang: lang, context: context)];
-      track('correction', beforeSpell, segments);
-    }
+    // Ponctuation mal lue (« Viensl » → « Viens! »), erreurs apprises, bouts de
+    // phrase connus (« qu'est-ce qne tu fais » → « que »), puis mot par mot
+    // (« corne » → « come ») : la même chaîne que le banc d'essai.
+    final corrected = correctSegments(
+      segments,
+      lang: lang,
+      dict: list,
+      learner: s.learnWords ? _learner : null,
+      phrases: list != null && s.spellFix ? _phrasesFor(lang) : null,
+      spellFix: s.spellFix,
+    );
+    segments = corrected.segments;
+    changes.addAll(corrected.changes);
+    applied.addAll(corrected.applied);
+    _aiStats.addSubtitle(said: segments.join(' '), lang: lang, dict: list, counts: corrected.counts);
     // Retenu pour un éventuel « Mal lu », et compté pour le taux d'erreur.
     _lastSaid = _SaidRecord(
       time: DateTime.now(),
@@ -1332,6 +1329,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     }
     _lastReported = last;
     tell('Noté : mal lu.');
+    _aiStats.markMisread();
     Uint8List? png;
     String? name;
     final shot = last.shot;
@@ -1940,6 +1938,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
         _reading = true;
         _paused = false;
       });
+      _startAiSession();
       SystemBridge.setReadingState('reading', screen: true);
       _warnNoHeadphones();
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
@@ -1954,6 +1953,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
         _reading = true;
         _paused = false;
       });
+      _startAiSession();
       SystemBridge.setReadingState('reading', screen: false);
       _warnNoHeadphones();
       _announce('Lecture démarrée');
@@ -1983,6 +1983,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     WakelockPlus.disable();
     if (_learnSaveTimer != null) _saveLearned();
     _misread?.save();
+    _endAiSession();
     if (s.screenSource) await _screen.stop();
   }
 
@@ -2263,6 +2264,8 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
         learner: _learner,
         wordSync: _wordSync,
         misread: _misread,
+        aiStats: _aiStats,
+        onSpeak: (text) => _speech.say(text, locale: 'fr-FR', voice: _primaryVoice('fr')),
         onLearnedChanged: _saveLearned,
         update: _update,
         onCheckUpdate: _manualCheckUpdate,
@@ -2306,6 +2309,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     _locTimer?.cancel();
     _heldTimer?.cancel();
     if (_learnSaveTimer != null) _saveLearned();
+    _endAiSession();
     _speech.boost.removeListener(_onBoost);
     if (_dimmed) {
       SystemBridge.setBrightness(-1);

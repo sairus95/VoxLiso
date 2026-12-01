@@ -14,6 +14,7 @@ on:
       - 'relay/**'
       - '.github/workflows/relay.yml'
       - '.github/workflows/shared-words.yml'
+      - 'benchmark/**'
   workflow_dispatch:
 
 jobs:
@@ -117,7 +118,17 @@ jobs:
       - name: Tests de la logique des sous-titres (et vraie traduction avec Bergamot)
         env:
           BERGAMOT_LIB: ${{ github.workspace }}/native/bergamot/lib/libbergamot-linux-x64.so
+          APP_VERSION: ${{ needs.version.outputs.app }}
         run: flutter test
+      - name: Banc d'essai de l'IA (mots justes, courbe, alerte si recul)
+        # Résultat écrit par test/benchmark_test.dart ; historique et courbe
+        # enregistrés dans benchmark/ pour les versions publiées (main).
+        run: |
+          save=""
+          if [ "${{ github.ref }}" = "refs/heads/main" ]; then save="--save"; fi
+          python3 tool/bench/report.py build/benchmark.json benchmark/history.csv benchmark/courbe.svg \
+            --version "${{ needs.version.outputs.app }}" --summary "$GITHUB_STEP_SUMMARY" \
+            --notes build/benchmark-notes.txt $save
       - name: Clé de signature fixe (mises à jour sans désinstaller)
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 || vars.ANDROID_KEYSTORE_B64 }}
@@ -142,10 +153,23 @@ jobs:
           cp build/app/outputs/flutter-apk/app-release.apk VoxLiso.apk
           gh release create "v${{ needs.version.outputs.app }}" VoxLiso.apk \
             --title "VoxLiso ${{ needs.version.outputs.app }}" \
-            --notes "Ouvrez cette page sur votre téléphone Android et touchez VoxLiso.apk pour l'installer." \
+            --notes "Ouvrez cette page sur votre téléphone Android et touchez VoxLiso.apk pour l'installer. $(cat build/benchmark-notes.txt 2>/dev/null)" \
             --latest
         env:
           GH_TOKEN: ${{ github.token }}
+      - name: Enregistrer le banc d'essai (historique et courbe)
+        if: github.ref == 'refs/heads/main'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add benchmark/history.csv benchmark/courbe.svg
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "Banc d'essai de l'IA : version ${{ needs.version.outputs.app }}"
+          for i in 1 2 3; do
+            git fetch --depth=50 origin main && git rebase origin/main && git push origin HEAD:main && exit 0
+            sleep 5
+          done
+          echo "::warning::Historique du banc d'essai non enregistré (main a changé entre-temps)."
 
   ios:
     needs: version
