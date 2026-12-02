@@ -19,8 +19,7 @@ enum PlusFeature {
       'Après 8 secondes sans toucher le téléphone, l\'écran passe au noir : il ne gêne pas '
           'dans le noir et la batterie dure plus longtemps. Un toucher le rallume.'),
   voices('Choix des voix',
-      'Choisir la voix de chaque langue, le moteur de voix et la hauteur, et donner une '
-          'autre voix à chaque personnage dans les dialogues.'),
+      'Choisir la voix de chaque langue, le moteur de voix et la hauteur.'),
   // Demande du 30/11/2026 : « Bips pour cadrer la télé, repérage automatique,
   // lecture renforcée, Historique dans la version payante ». Les bips sont
   // revenus dans la version gratuite le 01/12/2026 (« Remets la détection des

@@ -12,7 +12,6 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 import 'ai_stats.dart';
 import 'aim_beep.dart';
 import 'camera_input.dart';
-import 'dialogue_turns.dart';
 import 'enhance.dart';
 import 'history.dart';
 import 'logo.dart';
@@ -116,8 +115,6 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
   /// Aspect des sous-titres appris (taille, place) : écarte menus et panneaux.
   final SubtitleStyle _style = SubtitleStyle();
 
-  /// Qui parle : voix de chaque réplique d'un sous-titre à l'autre.
-  final DialogueTurns _turns = DialogueTurns();
   String _styleKey = '';
 
   /// Écran noir pendant la lecture.
@@ -206,7 +203,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     setState(() {});
   }
 
-  /// Choix des voix (voix, moteur, hauteur, voix par personnage) : VoxLiso Plus.
+  /// Choix des voix (voix, moteur, hauteur) : VoxLiso Plus.
   bool get _voicesUnlocked => Premium.instance.has(PlusFeature.voices);
 
   @override
@@ -937,16 +934,13 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     // Répliques séparées seulement si tout le sous-titre est nouveau
     // (pas pour la fin d'un sous-titre « en direct » qui défile).
     final full = _tracker.lastWasFull;
-    final segments =
-        s.dialogueVoices && _voicesUnlocked && parts.length > 1 && full ? parts : [text];
+    // Une seule voix pour tout le sous-titre : l'option « Une voix par
+    // personnage » a été retirée le 02/12/2026 (« l'application a du mal à
+    // suivre les dialogues »).
+    final segments = [text];
     // Un sous-titre qui commence par un tiret ouvre une nouvelle réplique :
     // ce n'est jamais la suite de la phrase précédente.
     final dialogueStart = full && startsWithDialogue(toSay);
-    // Une voix par personnage : qui parle, d'un sous-titre à l'autre.
-    final voices =
-        s.dialogueVoices && _voicesUnlocked
-            ? _turns.voicesFor(segments, dash: startsWithDialogue(toSay))
-            : null;
     // Langue reconnue sur le sous-titre entier, même si seule sa fin est dite.
     final whole = full ? text : splitParts(_tracker.lastFull).join(' ');
     // Sous-titre entier : ses mots et ses lectures servent à apprendre.
@@ -967,7 +961,6 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     _speakChain = _speakChain
         .then((_) => _speakSubtitle(whole.isEmpty ? text : whole, segments,
             dialogueStart: dialogueStart,
-            voices: voices,
             appearedAt: appearedAt,
             learnFrom: full ? (text: text, readings: readings) : null,
             shot: shot,
@@ -1067,7 +1060,6 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     if (_reading) await _stopReadingAsync();
     s.source = source;
     _tracker.reset();
-    _turns.reset();
     _staticFilter.reset();
     if (source == 'screen') {
       await _releaseCamera();
@@ -1234,23 +1226,6 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
   /// Hauteur de la voix principale (sans VoxLiso Plus : normale).
   double _pitchFor(String lang) => _voicesUnlocked ? s.pitchFor(lang) : 1.0;
 
-  /// Voix du 2e personnage : celle choisie, sinon une autre voix de la langue,
-  /// sinon la même voix en plus grave.
-  ({TtsVoice? voice, double pitch}) _secondVoice(String lang) {
-    final first = _primaryVoice(lang);
-    final second = s.voice2For(lang) ?? _catalog.secondVoice(lang, first);
-    final chosenPitch = s.pitch2For(lang);
-    if (second == null || second.key == first?.key) {
-      // Même voix que le 1er personnage : un peu plus grave pour les distinguer
-      // (×0,88 ; ×0,8 avant, qui sonnait trop artificiel).
-      return (voice: first, pitch: chosenPitch ?? _pitchFor(lang) * kSecondVoicePitch);
-    }
-    // Autre voix de genre inconnu (Android) : un peu plus grave, pour
-    // l'entendre même si les deux voix se ressemblent.
-    final unknown = second.gender.isEmpty || first == null || first.gender.isEmpty;
-    return (voice: second, pitch: chosenPitch ?? (unknown ? kOtherVoicePitch : 1.0));
-  }
-
   /// Apparition du sous-titre en cours de lecture (délai affiché au diagnostic).
   DateTime? _appearedAt;
 
@@ -1258,7 +1233,6 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
   /// sous-titre : une voix par réplique dans les dialogues.
   Future<void> _speakSubtitle(String fullText, List<String> segments,
       {bool dialogueStart = false,
-      List<int>? voices,
       DateTime? appearedAt,
       ({String text, List<OcrReading> readings})? learnFrom,
       _Shot? shot,
@@ -1320,7 +1294,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     if (target.isEmpty || target == lang) {
       // Pas de traduction : une éventuelle phrase en attente part d'abord.
       await _flushHeld();
-      await _translateAndSay(lang, segments, voices: voices);
+      await _translateAndSay(lang, segments);
       return;
     }
 
@@ -1335,7 +1309,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
         segs[0] = SentenceJoiner.join(held.text, segs[0]);
         firstIndex = held.index;
       } else {
-        await _translateAndSay(held.lang, [held.text], firstIndex: held.index);
+        await _translateAndSay(held.lang, [held.text]);
       }
     }
     // (longueur plafonnée : une phrase qui ne finit jamais n'est pas retenue sans fin)
@@ -1348,7 +1322,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
       });
     }
     if (segs.isEmpty) return;
-    await _translateAndSay(lang, segs, firstIndex: firstIndex);
+    await _translateAndSay(lang, segs);
   }
 
   Future<void> _openMisreadLog() async {
@@ -1495,15 +1469,11 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     _heldTimer?.cancel();
     _held = null;
     if (_closed || !_reading) return;
-    await _translateAndSay(h.lang, [h.text], firstIndex: h.index);
+    await _translateAndSay(h.lang, [h.text]);
   }
 
   /// Traduit si besoin puis dit les répliques [segments] (langue [lang]).
-  /// [firstIndex] : position de la 1re réplique, pour la voix du personnage.
-  /// [voices] : voix de chaque réplique (0 principale, 1 2e personnage, voir
-  /// [DialogueTurns]) ; sinon elles alternent à partir de [firstIndex].
-  Future<void> _translateAndSay(String lang, List<String> segments,
-      {int firstIndex = 0, List<int>? voices}) async {
+  Future<void> _translateAndSay(String lang, List<String> segments) async {
     if (_closed || !_reading || segments.isEmpty) return;
     var speakLang = lang;
     var out = segments;
@@ -1537,10 +1507,6 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     // traduite : la voix du téléphone pour cette langue, si elle existe.
     final locale = isReadLanguage(speakLang) ? languageFor(speakLang).ttsLocale : speakLang;
     final first = _primaryVoice(speakLang);
-    final second = _secondVoice(speakLang);
-    bool other(int i) => voices != null && voices.isNotEmpty
-        ? (i < voices.length ? voices[i] : (voices.last + i - voices.length + 1) % 2) == 1
-        : (firstIndex + i).isOdd;
     _speech.sayAll([
       for (var i = 0; i < out.length; i++)
         Utterance(
@@ -1548,8 +1514,8 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
           // l'historique garde le texte lu à l'écran.
           speakableText(out[i], lang: speakLang),
           locale: locale,
-          voice: other(i) ? second.voice : first,
-          pitch: other(i) ? second.pitch : _pitchFor(speakLang),
+          voice: first,
+          pitch: _pitchFor(speakLang),
         ),
     ], appearedAt: _appearedAt);
     _appearedAt = null;
@@ -2087,7 +2053,6 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     setState(() => _paused = true);
     _speech.stop();
     _tracker.reset();
-    _turns.reset();
     _heldTimer?.cancel();
     _held = null;
     _undim();
@@ -2099,7 +2064,6 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     if (!_reading || !_paused) return;
     setState(() => _paused = false);
     _tracker.reset();
-    _turns.reset();
     SystemBridge.setReadingState('reading', screen: s.screenSource);
     _announce('Lecture reprise');
     if (!s.screenSource) _scheduleDim();
@@ -2188,7 +2152,6 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
       s.roiRight = p.right;
     });
     _tracker.reset();
-    _turns.reset();
     if (_maxZoom > _minZoom) await _setZoom(p.zoom.clamp(_minZoom, _maxZoom).toDouble());
     if (_maxExposure > _minExposure) {
       await _setExposure(p.exposure.clamp(_minExposure, _maxExposure).toDouble());
@@ -2263,7 +2226,6 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     if (code != 'auto') s.ocrScript = languageFor(code).script;
     _applyScript();
     _tracker.reset();
-    _turns.reset();
     setState(() {});
     await _applyVoice();
   }
@@ -2290,7 +2252,6 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     _recognizer = TextRecognizer(script: _mlkitScript(want));
     _script = want;
     _tracker.reset();
-    _turns.reset();
     // L'ancien moteur lit peut-être encore une image : fermé un peu plus tard.
     Future<void>.delayed(const Duration(seconds: 2), old.close);
   }
@@ -2325,7 +2286,6 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
         catalog: _catalog,
         translator: _translator,
         primaryVoice: _primaryVoice,
-        secondVoice: _secondVoice,
         onVoiceChanged: _applyVoice,
         onEngineChanged: (engine) async {
           s.ttsEngine = engine;

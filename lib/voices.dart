@@ -2,15 +2,6 @@ import 'dart:convert';
 
 import 'languages.dart';
 
-/// Hauteur du 2e personnage quand il a la même voix que le 1er
-/// (×0,8 avant la v1.0.68 : trop grave, l'effet s'entendait).
-const double kSecondVoicePitch = 0.88;
-
-/// 2e personnage avec une autre voix dont on ne connaît pas le genre
-/// (Android) : un peu plus grave, pour l'entendre à coup sûr même si les deux
-/// voix se ressemblent.
-const double kOtherVoicePitch = 0.94;
-
 /// Une voix de synthèse installée sur le téléphone.
 class TtsVoice {
   TtsVoice({
@@ -52,16 +43,6 @@ class TtsVoice {
 
   String get key => '$name|$locale';
 
-  /// Personne derrière une voix Google : « fr-fr-x-frc-local » et
-  /// « fr-fr-x-frc-network » sont la même ; ailleurs, le nom.
-  String get persona {
-    final m = RegExp(r'-x-([a-z0-9]+)-', caseSensitive: false).firstMatch(name);
-    return (m?.group(1) ?? name).toLowerCase();
-  }
-
-  /// « fr-FR-language » : la voix par défaut de Google, qui est en fait l'une
-  /// des autres voix de la langue (on ne sait pas laquelle).
-  bool get isDefaultAlias => name.toLowerCase().endsWith('-language');
 
   /// Données attendues par flutter_tts.setVoice().
   Map<String, String> toTts() => {
@@ -247,32 +228,4 @@ class VoiceCatalog {
     return null;
   }
 
-  /// Une autre voix que [other] pour la même langue (2e personnage) :
-  /// de genre opposé si le téléphone l'indique, sinon la suivante.
-  TtsVoice? secondVoice(String lang, TtsVoice? other) {
-    var candidates = voicesFor(lang)
-        .where((v) => v.usableOffline && v.key != other?.key)
-        .toList();
-    // Jamais une voix robotique : la même voix, un peu plus grave, est plus agréable.
-    candidates = candidates.where((v) => !v.robotic).toList();
-    // Pas la même personne sous un autre nom (« …-frc-local » / « …-frc-network »),
-    // ni l'alias « fr-FR-language » s'il y a mieux (retour du 02/12/2026 :
-    // « toujours la même voix »).
-    if (other != null) {
-      candidates = candidates.where((v) => v.persona != other.persona).toList();
-    }
-    final named = candidates.where((v) => !v.isDefaultAlias).toList();
-    if (named.isNotEmpty) candidates = named;
-    if (candidates.isEmpty) return null;
-    if (other != null && other.gender.isNotEmpty) {
-      for (final v in candidates) {
-        if (v.gender.isNotEmpty && v.gender != other.gender) return v;
-      }
-    }
-    // Même région de préférence (ex. fr-FR plutôt que fr-CA).
-    for (final v in candidates) {
-      if (other == null || v.locale == other.locale) return v;
-    }
-    return candidates.first;
-  }
 }

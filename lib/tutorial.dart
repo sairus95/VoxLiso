@@ -59,7 +59,7 @@ class _TutorialScreenState extends State<TutorialScreen> {
       '3. La langue',
       'Laissez « Auto » : VoxLiso reconnaît la langue de chaque sous-titre. L\'autre '
           'bouton lit tout dans la langue de votre téléphone. Dans les réglages (⚙) : '
-          'choix des voix et une voix par personnage.',
+          'choix de la voix.',
       _Picture.language,
     ),
     const _Page(
