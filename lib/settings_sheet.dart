@@ -28,7 +28,6 @@ class SettingsSheet extends StatefulWidget {
     required this.catalog,
     required this.translator,
     required this.primaryVoice,
-    required this.secondVoice,
     required this.onVoiceChanged,
     required this.onEngineChanged,
     required this.onInstallVoices,
@@ -56,7 +55,6 @@ class SettingsSheet extends StatefulWidget {
 
   /// Voix réellement utilisées pour une langue (choix ou automatique).
   final TtsVoice? Function(String lang) primaryVoice;
-  final ({TtsVoice? voice, double pitch}) Function(String lang) secondVoice;
 
   final Future<void> Function() onVoiceChanged;
 
@@ -725,7 +723,6 @@ class _SettingsSheetState extends State<SettingsSheet> {
     final voices = widget.catalog.voicesFor(_voiceLang);
     final labels = widget.catalog.labelsFor(_voiceLang);
     final chosen = s.voiceFor(_voiceLang);
-    final chosen2 = s.voice2For(_voiceLang);
     TtsVoice? byKey(String k) => voices.where((v) => v.key == k).firstOrNull;
 
     List<DropdownMenuItem<String>> items(String autoLabel) => [
@@ -740,7 +737,6 @@ class _SettingsSheetState extends State<SettingsSheet> {
     String current(TtsVoice? v) =>
         v != null && voices.any((x) => x.key == v.key) ? v.key : 'auto';
 
-    final pitch2 = s.pitch2For(_voiceLang);
     return [
       Text('Voix', style: theme.textTheme.titleMedium),
       const SizedBox(height: 8),
@@ -824,42 +820,6 @@ class _SettingsSheetState extends State<SettingsSheet> {
           onPreview: () => widget.onPreviewVoice(
               _voiceLang, widget.primaryVoice(_voiceLang), s.pitchFor(_voiceLang)),
         ),
-        if (s.dialogueVoices) ...[
-          const SizedBox(height: 8),
-          Row(children: [
-            Expanded(
-              child: DropdownButtonFormField<String>(
-                key: ValueKey('v2-$_voiceLang-${current(chosen2)}'),
-                initialValue: current(chosen2),
-                isExpanded: true,
-                decoration: const InputDecoration(labelText: 'Voix du 2e personnage'),
-                items: items('Automatique (une autre voix)'),
-                onChanged: (k) => setState(
-                  () => s.setVoice2For(_voiceLang, k == null || k == 'auto' ? null : byKey(k)),
-                ),
-              ),
-            ),
-            IconButton(
-              tooltip: 'Écouter',
-              icon: const Icon(Icons.play_circle_outline),
-              onPressed: () {
-                final second = widget.secondVoice(_voiceLang);
-                widget.onPreviewVoice(_voiceLang, second.voice, second.pitch);
-              },
-            ),
-          ]),
-          _pitchSlider(
-            theme,
-            label: pitch2 == null ? 'Hauteur (automatique)' : 'Hauteur',
-            value: widget.secondVoice(_voiceLang).pitch,
-            onChanged: (v) => setState(() => s.setPitch2For(_voiceLang, v)),
-            onPreview: () {
-              final second = widget.secondVoice(_voiceLang);
-              widget.onPreviewVoice(_voiceLang, second.voice, second.pitch);
-            },
-            onReset: pitch2 == null ? null : () => setState(() => s.setPitch2For(_voiceLang, null)),
-          ),
-        ],
         const SizedBox(height: 6),
         Text(
           Platform.isIOS
@@ -894,17 +854,6 @@ class _SettingsSheetState extends State<SettingsSheet> {
         ),
       ],
       const SizedBox(height: 12),
-      SwitchListTile(
-        contentPadding: EdgeInsets.zero,
-        title: const Text('Une voix par personnage'),
-        subtitle: const Text(
-            'Quand deux personnes se parlent, chacune a sa voix (une autre voix, ou la même '
-            "plus grave si le téléphone n'en a qu'une). La voix change après un tiret de "
-            'dialogue (« - Oui. » / « - Non. ») et pour la réponse à une question, et reste '
-            'la même tant que la phrase continue.'),
-        value: s.dialogueVoices,
-        onChanged: (v) => setState(() => s.dialogueVoices = v),
-      ),
       const SizedBox(height: 8),
       Text('Vitesse de la voix : x${s.rate.toStringAsFixed(2)}',
           style: theme.textTheme.titleSmall),

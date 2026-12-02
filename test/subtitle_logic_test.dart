@@ -1,5 +1,4 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:voxliso/dialogue_turns.dart';
 import 'package:voxliso/history.dart';
 import 'package:voxliso/language_detector.dart';
 import 'package:voxliso/aim_beep.dart';
@@ -229,19 +228,6 @@ void main() {
 
     test('voix non installée ou en ligne écartée du choix automatique', () {
       expect(catalog().best('de'), isNull);
-    });
-
-    test('2e personnage : genre opposé quand il est connu', () {
-      final c = catalog();
-      final amelie = c.voicesFor('fr').firstWhere((v) => v.name == 'Amélie');
-      expect(c.secondVoice('fr', amelie)!.name, 'Thomas');
-    });
-
-    test('2e personnage : une autre voix de la même région sinon', () {
-      final c = catalog();
-      final second = c.secondVoice('fr', c.best('fr'));
-      expect(second!.key, isNot(c.best('fr')!.key));
-      expect(second.locale, 'fr-FR');
     });
 
     test('libellés lisibles', () {
@@ -888,11 +874,7 @@ void main() {
         ]);
       expect(c.best('fr')!.name, 'Thomas');
       expect(c.best('en')!.name, 'Samantha');
-      // 2e personnage : pas Eddy ni Albert, la même voix sera prise (plus grave).
-      expect(c.secondVoice('fr', c.best('fr')), isNull);
-      expect(c.secondVoice('en', c.best('en')), isNull);
       expect(c.labelsFor('fr')['Eddy|fr-FR'], contains('robotique'));
-      expect(kSecondVoicePitch, greaterThan(0.8));
     });
   });
   test('barre de langue : « Auto » et la langue du téléphone', () {
@@ -1168,37 +1150,7 @@ void main() {
     });
   });
 
-  group('Une voix par personnage', () {
-    test('question puis réponse : deux sous-titres, deux voix', () {
-      final turns = DialogueTurns();
-      expect(turns.voicesFor(['Tu viens ?']), [0]);
-      expect(turns.voicesFor(['Non.']), [1]);
-      // La même personne continue.
-      expect(turns.voicesFor(['Je suis fatiguée.']), [1]);
-      expect(turns.voicesFor(['Pourquoi tu demandes ?']), [1]);
-      expect(turns.voicesFor(['Pour rien.']), [0]);
-    });
-    test('phrase coupée entre deux sous-titres : même voix', () {
-      final turns = DialogueTurns();
-      expect(turns.voicesFor(['Tu sais, je pensais que']), [0]);
-      expect(turns.voicesFor(['tu viendrais ce soir ?']), [0]);
-      expect(turns.voicesFor(['Si je peux…']), [1]);
-      expect(turns.voicesFor(['…mais rien n\'est sûr.']), [1]);
-    });
-    test('tiret : l\'autre personne, puis chacun son tour', () {
-      final turns = DialogueTurns();
-      expect(turns.voicesFor(['Bonjour.']), [0]);
-      expect(turns.voicesFor(['Salut !', 'Ça va ?'], dash: true), [1, 0]);
-      expect(turns.voicesFor(['Oui.'], dash: true), [1]);
-    });
-    test('nouvelle scène après un long silence : voix principale', () {
-      var now = DateTime(2026, 12, 2, 17);
-      final turns = DialogueTurns(clock: () => now);
-      expect(turns.voicesFor(['Tu viens ?']), [0]);
-      expect(turns.voicesFor(['Non.']), [1]);
-      now = now.add(const Duration(seconds: 12));
-      expect(turns.voicesFor(['Il était une fois…']), [0]);
-    });
+  group('Tirets de dialogue', () {
     test('tiret mal lu par l\'OCR : répliques séparées quand même', () {
       expect(subtitleParts(['~ Tu viens ?', '_ Non.']), ['Tu viens ?', 'Non.']);
       expect(subtitleParts(['• Tu viens ?', '. Non.']), ['Tu viens ?', 'Non.']);
@@ -1218,19 +1170,6 @@ void main() {
       // Tiret vu une seule fois sur 6 lectures : ignoré.
       expect(restoreParts('Tu viens ? Non.', ['Tu viens ? ¦ Non.', for (var i = 0; i < 5; i++) 'Tu viens ? Non.']),
           'Tu viens ? Non.');
-    });
-    test('2e voix : jamais la même personne sous un autre nom', () {
-      final c = VoiceCatalog()
-        ..load([
-          {'name': 'fr-fr-x-frc-local', 'locale': 'fr-FR', 'quality': 'very high', 'network_required': '0', 'features': ''},
-          {'name': 'fr-FR-language', 'locale': 'fr-FR', 'quality': 'normal', 'network_required': '0', 'features': ''},
-          {'name': 'fr-fr-x-frc-network', 'locale': 'fr-FR', 'quality': 'very high', 'network_required': '0', 'features': ''},
-          {'name': 'fr-fr-x-frb-local', 'locale': 'fr-FR', 'quality': 'high', 'network_required': '0', 'features': ''},
-        ]);
-      final first = c.best('fr')!;
-      expect(first.persona, 'frc');
-      expect(c.secondVoice('fr', first)!.name, 'fr-fr-x-frb-local');
-      expect(kOtherVoicePitch, lessThan(1.0));
     });
   });
 
