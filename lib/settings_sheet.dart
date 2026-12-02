@@ -967,8 +967,10 @@ class _SettingsSheetState extends State<SettingsSheet> {
           contentPadding: EdgeInsets.zero,
           title: const Text('Une voix par personnage'),
           subtitle: const Text(
-              'Dans les dialogues à tirets (« - Oui. » / « - Non. »), la 2e réplique est '
-              "lue avec une autre voix, ou plus grave si le téléphone n'a qu'une voix."),
+              'Quand deux personnes se parlent, chacune a sa voix (une autre voix, ou la même '
+              "plus grave si le téléphone n'en a qu'une). La voix change après un tiret de "
+              'dialogue (« - Oui. » / « - Non. ») et pour la réponse à une question, et reste '
+              'la même tant que la phrase continue.'),
           value: s.dialogueVoices,
           onChanged: (v) => setState(() => s.dialogueVoices = v),
         ),

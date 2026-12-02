@@ -4,8 +4,14 @@ import 'languages.dart' show isCjkRune;
 
 final RegExp _soundTags = RegExp(r'\[[^\]]*\]|\([^)]*\)');
 final RegExp _junkChars = RegExp(r'[♪♫#*|¦_~<>{}\\]');
-final RegExp _dialogueDash = RegExp(r'^[-–—－]+\s*');
-final RegExp _inlineDialogue = RegExp(r'(?<=[.!?…])\s+[-–—]\s+');
+// Tiret de dialogue, y compris mal lu par l'OCR (« ~ », « _ », « • », « · ») :
+// le petit tiret du début de ligne est souvent mal vu (retour du 02/12/2026,
+// « une seule voix quand deux personnes se parlent »).
+final RegExp _dialogueDash = RegExp(r'^[-–—－‐‑‒―_~•·]+\s*');
+// Tiret lu comme un point ou une virgule : « . Non. » (jamais du vrai texte).
+final RegExp _dotDash = RegExp(r'^[.,]\s+(?=[\p{Lu}¿¡])', unicode: true);
+final RegExp _inlineDialogue =
+    RegExp(r'(?<=[.!?…])\s+[-–—](?:\s+|(?=[\p{Lu}¿¡]))', unicode: true);
 final RegExp _letter = RegExp(r'\p{L}', unicode: true);
 final RegExp _endsWithPunct = RegExp(r'[.!?…:;,。！？、，：；]$');
 final RegExp _spaces = RegExp(r'\s+');
@@ -23,6 +29,13 @@ String fixPipes(String line) {
       .replaceAll(_pipeIl, 'I')
       .replaceAll(_pipeEnglishI, 'I')
       .replaceAll(_pipeInWord, 'l');
+}
+
+/// La ligne commence par un tiret de dialogue (aussi « ~ », « _ », « • »,
+/// ou « . » suivi d'une majuscule, tirets mal lus).
+bool startsWithDash(String line) {
+  final t = line.trimLeft();
+  return _dialogueDash.hasMatch(t) || _dotDash.hasMatch(t);
 }
 
 /// Transforme les lignes lues par l'OCR en une phrase prête à être dite.
@@ -51,16 +64,16 @@ List<String> subtitleParts(List<String> lines, {bool removeSoundTags = true}) {
 
   for (final raw in expanded) {
     var line = raw.trim();
-    if (removeSoundTags) line = line.replaceAll(_soundTags, ' ');
+    if (removeSoundTags) line = line.replaceAll(_soundTags, ' ').trim();
+    // Tiret repéré avant de retirer les symboles parasites (« ~ », « _ »).
+    final dash = startsWithDash(line);
+    if (dash) line = line.replaceFirst(_dialogueDash, '').replaceFirst(_dotDash, '');
     line = fixPipes(line).replaceAll(_junkChars, ' ').replaceAll(_spaces, ' ').trim();
     if (line.isEmpty || !_looksLikeText(line)) continue;
 
-    if (_dialogueDash.hasMatch(line)) {
-      line = line.replaceFirst(_dialogueDash, '');
-      if (buffer.isNotEmpty) {
-        parts.add(buffer);
-        buffer = '';
-      }
+    if (dash && buffer.isNotEmpty) {
+      parts.add(buffer);
+      buffer = '';
     }
     if (line.isEmpty) continue;
     // Chinois, japonais : deux lignes se suivent sans espace.
