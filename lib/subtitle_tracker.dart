@@ -340,6 +340,8 @@ class SubtitleTracker {
     lastAppearedAt = _firstSeen;
     var text = ReadingVote.combine(_readings, dict: dictionary?.call(), context: context?.call());
     if (normalizeForCompare(text).isEmpty) text = _candidate!;
+    // Tiret de dialogue vu par une lecture mais perdu au vote : remis.
+    text = restoreParts(text, [for (final r in _readings) r.text]);
     lastReadings = List.unmodifiable(_readings);
     lastFull = text;
     final out = _emit(text, normalizeForCompare(text));

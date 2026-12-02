@@ -20,6 +20,74 @@ List<String> splitParts(String text) => [
 /// Le texte réuni par [joinParts] commence-t-il par un tiret de réplique ?
 bool startsWithDialogue(String text) => text.trimLeft().startsWith(kPartSep);
 
+final RegExp _wordSpaces = RegExp(r'\s+');
+final RegExp _sentenceEnd = RegExp(r'[.!?…。！？]$');
+
+/// Tirets de dialogue perdus au vote. L'OCR voit mal le petit tiret du début
+/// de ligne : si une lecture du sous-titre l'a vu et pas le texte retenu, les
+/// répliques sont recoupées aux mêmes mots (à 2 mots près). Le tiret manque
+/// bien plus souvent qu'il n'est inventé : une lecture suffit, une sur cinq
+/// quand il y en a 5 ou plus.
+String restoreParts(String combined, List<String> readings) {
+  final withSep = [for (final r in readings) if (r.contains(kPartSep)) r];
+  if (withSep.isEmpty) return combined;
+  if (readings.length >= 5 && withSep.length * 5 < readings.length) return combined;
+  int count(String r) => splitParts(r).length + (startsWithDialogue(r) ? 1 : 0);
+  withSep.sort((a, b) => count(b).compareTo(count(a)));
+  final ref = withSep.first;
+  final refParts = splitParts(ref);
+  final refStart = startsWithDialogue(ref);
+  if (count(combined) >= count(ref)) return combined;
+  final words = [
+    for (final w in combined.replaceAll(kPartSep, ' ').trim().split(_wordSpaces))
+      if (w.isNotEmpty) w,
+  ];
+  if (words.isEmpty) return combined;
+  final cuts = <int>{};
+  var expected = 0;
+  for (var j = 0; j < refParts.length - 1; j++) {
+    expected += refParts[j].split(_wordSpaces).where((w) => w.isNotEmpty).length;
+    final nextFirst = normalizeForCompare(refParts[j + 1].split(_wordSpaces).first);
+    if (nextFirst.isEmpty) continue;
+    int? found;
+    for (var d = 0; d <= 2 && found == null; d++) {
+      for (final i in {expected - d, expected + d}) {
+        if (i <= 0 || i >= words.length) continue;
+        final w = normalizeForCompare(words[i]);
+        if (w.isNotEmpty && (w == nextFirst || similarity(w, nextFirst) >= 0.75)) {
+          found = i;
+          break;
+        }
+      }
+    }
+    // Mot de la coupure mal lu : on coupe après une fin de phrase toute proche.
+    for (var d = 0; d <= 2 && found == null; d++) {
+      for (final i in {expected - d, expected + d}) {
+        if (i <= 0 || i >= words.length) continue;
+        if (_sentenceEnd.hasMatch(words[i - 1])) {
+          found = i;
+          break;
+        }
+      }
+    }
+    if (found != null) {
+      cuts.add(found);
+      expected = found;
+    }
+  }
+  final parts = <String>[];
+  var current = <String>[];
+  for (var i = 0; i < words.length; i++) {
+    if (cuts.contains(i) && current.isNotEmpty) {
+      parts.add(current.join(' '));
+      current = [];
+    }
+    current.add(words[i]);
+  }
+  if (current.isNotEmpty) parts.add(current.join(' '));
+  return joinParts(parts, dialogueStart: refStart || startsWithDialogue(combined));
+}
+
 /// Une lecture de l'OCR : le texte nettoyé, et la confiance que ML Kit donne
 /// à chaque mot (Android seulement ; vide sinon).
 class OcrReading {
