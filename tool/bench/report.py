@@ -3,13 +3,17 @@
 
     python3 tool/bench/report.py build/benchmark.json benchmark/history.csv \\
         benchmark/courbe.svg --version 1.1.020 --summary "$GITHUB_STEP_SUMMARY" \\
-        --notes build/benchmark-notes.txt [--save]
+        --notes build/benchmark-notes.txt [--errors benchmark/erreurs.md] [--save]
 
 Lit le résultat du banc d'essai (test/benchmark_test.dart), écrit un tableau
 dans le résumé de la compilation, une ligne pour les notes de la version, et
 une alerte (« ::warning:: ») si une note moyenne recule de plus de 1 point
 par rapport à la version précédente. Avec --save : ajoute la version à
 l'historique (benchmark/history.csv) et redessine la courbe (benchmark/courbe.svg).
+
+Diagnostic (02/12/2026) : les mots encore faux, rangés par type de dégât fait
+par la caméra, avec des exemples ; dans le résumé et, avec --errors, dans
+benchmark/erreurs.md.
 """
 import argparse
 import csv
@@ -26,6 +30,10 @@ LABELS = {
 }
 COLORS = {'off': '#888780', 'base': '#378ADD', 'film1': '#1D9E75', 'film10': '#D85A30'}
 DROP = 1.0  # points
+KINDS = ['lettres confondues', 'accent perdu', 'lettre perdue', 'lettre en trop',
+         'mot coupé', 'mots collés', 'aucun dégât']
+LANG_NAMES = {'fr': 'français', 'en': 'anglais', 'de': 'allemand', 'es': 'espagnol',
+              'it': 'italien', 'pt': 'portugais'}
 
 
 def fmt(v: float) -> str:
@@ -91,6 +99,55 @@ def svg(rows: list[dict]) -> str:
     return '\n'.join(out) + '\n'
 
 
+def _total(table: dict, kind: str) -> int:
+    return sum(v.get(kind, 0) for v in table.values())
+
+
+def diagnosis(res: dict, langs: list[str]) -> list[str]:
+    """Tableau des mots encore faux par type de dégât (markdown)."""
+    diag = res.get('diagnosis')
+    if not diag or 'off' not in diag or 'film10' not in diag:
+        return []
+    off, f10 = diag['off'], diag['film10']
+    lines = ['## Mots encore faux, par type de dégât', '',
+             'Chaque mot abîmé par la caméra (dans au moins une lecture) est rangé selon son dégât ; '
+             '« aucun dégât » : mot lu juste mais abîmé par la correction.', '',
+             '| Dégât | Mots abîmés | Encore faux, IA coupée | Encore faux, après 10 films | '
+             'Réparés après 10 films | dont une lecture était juste |',
+             '|---|---|---|---|---|---|']
+    wrong10 = {k: _total(f10['wrong'], k) for k in KINDS}
+    for k in KINDS:
+        dmg = _total(f10['damaged'], k)
+        w0, w10 = _total(off['wrong'], k), wrong10[k]
+        clean = _total(f10['wrongWithClean'], k)
+        repaired = f'{fmt(100 * (dmg - w10) / dmg)} %' if dmg else '—'
+        lines.append(f'| {k} | {dmg if k != "aucun dégât" else "—"} | {w0} | {w10} | {repaired} | '
+                     f'{clean if k != "aucun dégât" else "—"} |')
+    total0 = sum(_total(off['wrong'], k) for k in KINDS)
+    total10 = sum(wrong10.values())
+    lines.append(f'| **total** | {sum(_total(f10["damaged"], k) for k in KINDS[:-1])} | **{total0}** | '
+                 f'**{total10}** | | {sum(_total(f10["wrongWithClean"], k) for k in KINDS[:-1])} |')
+    if total10:
+        ranked = sorted(KINDS, key=lambda k: -wrong10[k])
+        top = [k for k in ranked if wrong10[k]][:3]
+        lines += ['', 'Principales sources d\'erreurs après 10 films : ' + ', '.join(
+            f'**{k}** ({fmt(100 * wrong10[k] / total10)} %)' for k in top) + '.']
+    lines += ['', '### Après 10 films, par langue', '',
+              '| Dégât | ' + ' | '.join(LANG_NAMES.get(l, l) for l in langs) + ' |',
+              '|---|' + '---|' * len(langs)]
+    for k in KINDS:
+        lines.append(f'| {k} | ' + ' | '.join(str(f10['wrong'].get(l, {}).get(k, 0)) for l in langs) + ' |')
+    lines += ['', '### Exemples (après 10 films)', '']
+    examples = f10.get('examples', {})
+    for k in KINDS:
+        ex = [(l, e) for l in langs for e in examples.get(l, []) if e['kind'] == k][:8]
+        if not ex:
+            continue
+        lines.append(f'- **{k}** : ' + ' ; '.join(
+            f'{l} « {e["ref"]} » lu « {e["read"]} » → dit « {e["said"] or "(rien)"} »' for l, e in ex) + '.')
+    return lines
+
+
 def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument('result')
@@ -99,6 +156,7 @@ def main() -> None:
     p.add_argument('--version', default='')
     p.add_argument('--summary')
     p.add_argument('--notes')
+    p.add_argument('--errors')
     p.add_argument('--save', action='store_true')
     a = p.parse_args()
 
@@ -128,7 +186,8 @@ def main() -> None:
                 warnings.append(f'Banc d\'essai : « {LABELS[s]} » recule de {fmt(-d)} point(s) '
                                 f'par rapport à la {prev["version"]} ({fmt(float(prev[s]))} → {fmt(mean[s])}).')
         lines.append(f'Par rapport à la {prev["version"]} : ' + ', '.join(diffs) + '.')
-    text = '\n'.join(lines) + '\n'
+    diag = diagnosis(res, langs)
+    text = '\n'.join(lines + ([''] + diag if diag else [])) + '\n'
     print(text)
     for w in warnings:
         print(f'::warning::{w}')
@@ -140,6 +199,11 @@ def main() -> None:
             f.write(f'Banc d\'essai de l\'IA : {fmt(mean["film10"])} % de mots justes après 10 films '
                     f'({fmt(mean["off"])} % IA coupée, {fmt(mean["base"])} % avec la base de départ, '
                     f'{fmt(mean["film1"])} % après 1 film).')
+    if a.errors and diag:
+        os.makedirs(os.path.dirname(a.errors) or '.', exist_ok=True)
+        with open(a.errors, 'w', encoding='utf-8') as f:
+            f.write(f'# Banc d\'essai de l\'IA : erreurs restantes (version {a.version or res.get("version", "")})\n\n'
+                    + '\n'.join(diag) + '\n')
     if a.save:
         row = {'version': a.version or res.get('version', ''),
                'date': datetime.now(timezone.utc).strftime('%Y-%m-%d'),
