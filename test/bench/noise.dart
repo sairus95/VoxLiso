@@ -8,6 +8,18 @@ import 'dart:math';
 /// collé au suivant. Chaque sous-titre est lu sur 1, 2 ou 3 images, abîmées
 /// chacune à sa façon (graine fixe : le banc d'essai donne toujours le même
 /// résultat pour le même code).
+/// Types de dégâts (diagnostic du banc d'essai, 02/12/2026).
+const String kConfused = 'lettres confondues';
+const String kAccent = 'accent perdu';
+const String kDropped = 'lettre perdue';
+const String kExtra = 'lettre en trop';
+const String kSplit = 'mot coupé';
+const String kGlued = 'mots collés';
+const List<String> kDamageKinds = [kConfused, kAccent, kDropped, kExtra, kSplit, kGlued];
+
+/// Dégât d'un mot dans une lecture : type et forme abîmée.
+typedef Damage = ({String kind, String form});
+
 class CameraNoise {
   CameraNoise(int seed, {this.wordError = 0.12}) : _r = Random(seed);
 
@@ -26,14 +38,19 @@ class CameraNoise {
   };
 
   /// Lectures d'un sous-titre : 40 % une seule image, 40 % deux, 20 % trois.
-  List<String> readings(String text) {
+  List<String> readings(String text) => tagged(text).texts;
+
+  /// Lectures d'un sous-titre, avec pour chacune les mots abîmés (index du
+  /// mot dans `text.split(' ')` -> dégât). Mêmes lectures que [readings].
+  ({List<String> texts, List<Map<int, Damage>> tags}) tagged(String text) {
     final x = _r.nextDouble();
     final n = x < 0.4 ? 1 : (x < 0.8 ? 2 : 3);
-    return [for (var i = 0; i < n; i++) damage(text)];
+    final tags = [for (var i = 0; i < n; i++) <int, Damage>{}];
+    return (texts: [for (var i = 0; i < n; i++) damage(text, tags: tags[i])], tags: tags);
   }
 
-  /// Une lecture abîmée de [text].
-  String damage(String text) {
+  /// Une lecture abîmée de [text] ; [tags] reçoit les mots abîmés.
+  String damage(String text, {Map<int, Damage>? tags}) {
     final words = text.split(' ');
     final out = <String>[];
     for (var i = 0; i < words.length; i++) {
@@ -43,20 +60,34 @@ class CameraNoise {
         continue;
       }
       final kind = _r.nextDouble();
+      final before = w;
+      String label;
       if (kind < 0.40) {
+        label = _confusions.any((c) => w.contains(c[0])) ? kConfused : kAccent;
         w = _confuse(w);
       } else if (kind < 0.65) {
+        label = kAccent;
         w = _dropAccent(w);
       } else if (kind < 0.75) {
+        label = kDropped;
         w = _dropLetter(w);
       } else if (kind < 0.85) {
+        label = kExtra;
         w = _extraLetter(w);
       } else if (kind < 0.95) {
+        label = kSplit;
         w = _split(w);
       } else if (i + 1 < words.length) {
-        out.add(w + words[++i]); // collé au mot suivant
+        final glued = w + words[i + 1]; // collé au mot suivant
+        tags?[i] = (kind: kGlued, form: glued);
+        tags?[i + 1] = (kind: kGlued, form: glued);
+        out.add(glued);
+        i++;
         continue;
+      } else {
+        label = kGlued;
       }
+      if (w != before) tags?[i] = (kind: label, form: w);
       out.add(w);
     }
     return out.join(' ');

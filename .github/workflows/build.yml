@@ -167,8 +167,9 @@ jobs:
           for i in 1 2 3; do
             rm -rf /tmp/bench && git fetch --depth=50 origin main && git worktree add --detach /tmp/bench FETCH_HEAD
             python3 tool/bench/report.py build/benchmark.json /tmp/bench/benchmark/history.csv \
-              /tmp/bench/benchmark/courbe.svg --version "${{ needs.version.outputs.app }}" --save
-            git -C /tmp/bench add benchmark/history.csv benchmark/courbe.svg
+              /tmp/bench/benchmark/courbe.svg --version "${{ needs.version.outputs.app }}" \
+              --errors /tmp/bench/benchmark/erreurs.md --save
+            git -C /tmp/bench add benchmark/history.csv benchmark/courbe.svg benchmark/erreurs.md
             git -C /tmp/bench commit -q -m "Banc d'essai de l'IA : version ${{ needs.version.outputs.app }}"
             git -C /tmp/bench push origin HEAD:main && exit 0
             git worktree remove --force /tmp/bench
