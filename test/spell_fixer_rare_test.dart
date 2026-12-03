@@ -79,4 +79,30 @@ void main() {
       expect(SpellFixer.fix('Jesais.', _dict(['je', 'sais'], []), lang: 'fr'), 'Je sais.');
     });
   });
+
+  group('Mots coupés (03/12/2026)', () {
+    test('un mot coupé dans une lecture est recollé', () {
+      final en = _dict(['hiding', 'listen', 'to', 'me', 'he', 'is'], ['lis']);
+      expect(SpellFixer.fix('He is hid ing.', en, lang: 'en'), 'He is hiding.');
+      expect(SpellFixer.fix('Lis ten to me.', en, lang: 'en'), 'Listen to me.');
+      final fr = _dict(['je', 'avais', 'rien', 'a', 'voir', 'avoir', 'maison', 'son', 'la'], ['mai']);
+      expect(SpellFixer.fix("Je n'av ais rien.", fr, lang: 'fr'), "Je n'avais rien.");
+      // Deux vrais mots : « a voir » reste ; « mai son » (mot rare + mot) est recollé.
+      expect(SpellFixer.fix('Il a voir.', fr, lang: 'fr'), 'Il a voir.');
+      expect(SpellFixer.fix('À la mai son.', fr, lang: 'fr'), 'À la maison.');
+      expect(SpellFixer.fix('À la mai son.', fr, lang: 'fr', context: _Pairs({'mai son'})), 'À la mai son.');
+      final pt = _dict(['rodrigo', 'olá'], []);
+      expect(SpellFixer.fix('Olá, Ro drigo.', pt, lang: 'pt'), 'Olá, Rodrigo.');
+    });
+
+    test('vote : un mot coupé dans une lecture, entier dans l\'autre', () {
+      final en = _dict(['listen', 'to', 'me', 'a', 'la'], ['lis', 'ten']);
+      expect(
+          ReadingVote.combine([OcrReading('Lis ten to me.'), OcrReading('Listen to me.')], dict: en),
+          'Listen to me.');
+      final fr = _dict(['à', 'la', 'va'], []);
+      expect(ReadingVote.combine([OcrReading('Va àla'), OcrReading('Va à la'), OcrReading('Va à la')], dict: fr),
+          'Va à la');
+    });
+  });
 }

@@ -143,6 +143,7 @@ class SpellFixer {
   static String fix(String text, WordList list,
       {int maxRank = 30000, String lang = '', WordContext? context}) {
     if (lang == 'fr') text = text.replaceAllMapped(_silFr, (m) => "${m[1]}'il ");
+    text = _rejoin(text, list, maxRank, context);
     final out = StringBuffer();
     final matches = _token.allMatches(text).toList();
     var last = 0;
@@ -177,6 +178,67 @@ class SpellFixer {
   }
 
   static final RegExp _sentenceBreak = RegExp(r'[.!?…]');
+
+  static final RegExp _letters = RegExp(r'\p{L}+', unicode: true);
+  static final RegExp _lowerOnly = RegExp(r'^\p{Ll}+$', unicode: true);
+
+  /// Mot coupé en deux par la lecture (03/12/2026) : « hid ing » -> « hiding »,
+  /// « n'av ais » -> « n'avais », « Ro drigo » -> « Rodrigo ». Recollé si le mot
+  /// entier est un mot courant et qu'un des morceaux n'est pas un mot ; deux
+  /// vrais mots (« mai son ») seulement si le mot entier est bien plus courant
+  /// et que les deux mots ne s'enchaînent pas d'habitude (« a voir » reste).
+  static String _rejoin(String text, WordList list, int maxRank, WordContext? context) {
+    String join(String a, String b) {
+      final la = a.toLowerCase(), lb = b.toLowerCase();
+      final joined = la + lb;
+      final w = list.rank.containsKey(joined) ? joined : list.byNorm[_strip(joined)];
+      if (w == null) return '$a $b';
+      final rw = list.rank[w]!;
+      if (rw >= maxRank) return '$a $b';
+      final ra = list.rank[la], rb = list.rank[lb];
+      if (ra != null && rb != null) {
+        final worst = math.max(ra, rb);
+        if (context != null) {
+          if (context.follows(_norm(la), _norm(lb)) > 0 || rw * 3 >= worst) return '$a $b';
+        } else if (rw * 10 >= worst) {
+          return '$a $b';
+        }
+      }
+      final first = a.substring(0, 1);
+      return first != first.toLowerCase() ? w[0].toUpperCase() + w.substring(1) : w;
+    }
+
+    final ms = _letters.allMatches(text).toList();
+    final out = StringBuffer();
+    var last = 0;
+    for (var i = 0; i < ms.length; i++) {
+      final m = ms[i];
+      if (i + 1 < ms.length) {
+        final n = ms[i + 1];
+        final a = m[0]!, b = n[0]!;
+        final digitBefore = m.start > 0 && _noise.hasMatch(text[m.start - 1]);
+        final digitAfter = n.end < text.length && _noise.hasMatch(text[n.end]);
+        if (n.start == m.end + 1 &&
+            text[m.end] == ' ' &&
+            a.length >= 2 &&
+            b.length >= 2 &&
+            _lowerOnly.hasMatch(b) &&
+            !digitBefore &&
+            !digitAfter) {
+          final joined = join(a, b);
+          if (!joined.contains(' ')) {
+            out.write(text.substring(last, m.start));
+            out.write(joined);
+            last = n.end;
+            i++;
+            continue;
+          }
+        }
+      }
+    }
+    out.write(text.substring(last));
+    return out.toString();
+  }
 
   /// Forme simplifiée d'un mot (comme celles des suites de mots).
   static String _norm(String word) => normalizeForCompare(word);
