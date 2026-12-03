@@ -198,10 +198,11 @@ class SpellFixer {
     // Chiffre, « | » ou majuscule au milieu des minuscules (« weiB »,
     // « OttoIine ») : sûrement une erreur de lecture.
     final ocrNoise = _noise.hasMatch(word) || _mixedCase.hasMatch(word);
-    // Mots de 2 lettres (03/12/2026) : seulement s'ils ne sont pas des mots
-    // (« sc » -> « se », « n0 » -> « no »), et par une confusion typique.
+    // Mots de 2 lettres (03/12/2026) : « sc » -> « se », « n0 » -> « no » par une
+    // confusion typique ; un mot de 2 lettres du dictionnaire n'est corrigé que
+    // s'il est rare (étape 0 : « fo » -> « to »).
     final short = lower.length == 2;
-    if (lower.length < 2 || (short && list.contains(lower) && !ocrNoise)) return word;
+    if (lower.length < 2) return word;
     final first = word.substring(0, 1);
     final capitalized = first != first.toLowerCase();
     if (short && capitalized && !ocrNoise) return word; // « Jo », « Al »
