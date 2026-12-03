@@ -252,6 +252,65 @@ GraySnapshot rotateGray(Uint8List raw, int w, int h, int rotation) {
   }
 }
 
+/// Lumière de la [zone] (fractions de l'image « à l'endroit ») dans l'image
+/// brute, avant tout réglage : luminance moyenne (0 à 255) et part des pixels
+/// presque blancs (≥ 250). Un pixel sur 4 en largeur et en hauteur. Sert à
+/// l'exposition automatique ([ExposureGuide]).
+({double mean, double clipped})? zoneLight(
+  CameraImage image,
+  CameraDescription camera,
+  DeviceOrientation orientation,
+  Rect zone,
+) {
+  if (zone.width <= 0.01 || zone.height <= 0.01 || image.planes.isEmpty) return null;
+  final w = image.width, h = image.height;
+  final p = image.planes.first;
+  final ios = Platform.isIOS;
+  if (ios && image.format.group != ImageFormatGroup.bgra8888) return null;
+  var r = 0;
+  if (!ios) {
+    final comp = _degrees[orientation] ?? 0;
+    r = camera.lensDirection == CameraLensDirection.front
+        ? (camera.sensorOrientation + comp) % 360
+        : (camera.sensorOrientation - comp + 360) % 360;
+  }
+  (double, double) toRaw(double u, double v) => switch (r) {
+        90 => (v, 1 - u),
+        180 => (1 - u, 1 - v),
+        270 => (1 - v, u),
+        _ => (u, v),
+      };
+  final a = toRaw(zone.left.clamp(0.0, 1.0), zone.top.clamp(0.0, 1.0));
+  final b = toRaw(zone.right.clamp(0.0, 1.0), zone.bottom.clamp(0.0, 1.0));
+  final x0 = (math.min(a.$1, b.$1) * w).floor().clamp(0, w - 1);
+  final y0 = (math.min(a.$2, b.$2) * h).floor().clamp(0, h - 1);
+  final x1 = (math.max(a.$1, b.$1) * w).ceil().clamp(x0 + 1, w);
+  final y1 = (math.max(a.$2, b.$2) * h).ceil().clamp(y0 + 1, h);
+  final bytes = p.bytes;
+  final stride = p.bytesPerRow;
+  var n = 0, sum = 0, clip = 0;
+  for (var y = y0; y < y1; y += 4) {
+    final row = y * stride;
+    for (var x = x0; x < x1; x += 4) {
+      final int l;
+      if (ios) {
+        final i = row + x * 4;
+        if (i + 2 >= bytes.length) continue;
+        l = (bytes[i] * 29 + bytes[i + 1] * 150 + bytes[i + 2] * 77) >> 8;
+      } else {
+        final i = row + x;
+        if (i >= bytes.length) continue;
+        l = bytes[i];
+      }
+      n++;
+      sum += l;
+      if (l >= 250) clip++;
+    }
+  }
+  if (n == 0) return null;
+  return (mean: sum / n, clipped: clip / n);
+}
+
 /// Image de la [zone] des sous-titres (fractions de l'image « à l'endroit »),
 /// contrastée, en niveaux de gris, grand côté de [maxSide] pixels au plus :
 /// jointe à un signalement « Mal lu », pour voir ce qui était écrit.
