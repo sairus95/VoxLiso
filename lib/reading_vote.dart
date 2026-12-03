@@ -158,7 +158,7 @@ class ReadingVote {
 
     // Ponctuation seule (« Quoi ? » en français) rattachée à son mot : elle est
     // votée avec lui ([_punctuation]) au lieu d'être alignée comme un mot.
-    final toks = [for (final r in rs) _attachPunctuation(tokens(r.text))];
+    final toks = _rejoinSplits([for (final r in rs) _attachPunctuation(tokens(r.text))], dict);
     final norms = [
       for (final t in toks) [for (final w in t) _norm(w)],
     ];
@@ -277,6 +277,42 @@ class ReadingVote {
   static final RegExp _leadPunct = RegExp(r'^[¿¡«"“„(\[\-–—]+\s*');
   static final RegExp _trailPunct = RegExp(r'\s*[.,;:!?…»"”)\]\-–—]+$');
   static const String _openingMarks = '¿¡«“„([';
+
+  /// Mot coupé en deux dans une lecture, entier dans une autre (03/12/2026) :
+  /// « Lis » « ten » / « Listen » → recollé avant le vote (sinon « Lis Listen »).
+  /// Deux vrais mots (« à » « la » / « àla ») ne sont recollés que si le mot
+  /// entier est un mot de la langue.
+  static List<List<String>> _rejoinSplits(List<List<String>> toks, WordList? dict) {
+    if (toks.length < 2) return toks;
+    final normsOf = [
+      for (final t in toks) {for (final w in t) if (w != kPartSep) _norm(_splitPunct(w).core)},
+    ];
+    return [
+      for (var i = 0; i < toks.length; i++)
+        () {
+          final t = toks[i];
+          final out = <String>[];
+          for (var j = 0; j < t.length; j++) {
+            if (j + 1 < t.length && t[j] != kPartSep && t[j + 1] != kPartSep) {
+              final a = _splitPunct(t[j]), b = _splitPunct(t[j + 1]);
+              final joined = _norm(a.core + b.core);
+              final twoWords = dict != null && isKnownWord(a.core, dict) && isKnownWord(b.core, dict);
+              if (a.trail.isEmpty &&
+                  b.lead.isEmpty &&
+                  !normsOf[i].contains(joined) &&
+                  (!twoWords || isKnownWord(a.core + b.core, dict)) &&
+                  [for (var k = 0; k < toks.length; k++) if (k != i) normsOf[k]].any((n) => n.contains(joined))) {
+                out.add('${a.lead}${a.core}${b.core}${b.trail}');
+                j++;
+                continue;
+              }
+            }
+            out.add(t[j]);
+          }
+          return out;
+        }(),
+    ];
+  }
 
   /// « Quoi », « ? » → « Quoi ? » ; « « », « Bonjour » → « « Bonjour ».
   static List<String> _attachPunctuation(List<String> toks) {
