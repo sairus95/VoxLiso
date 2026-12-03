@@ -13,6 +13,7 @@ import 'ai_stats.dart';
 import 'aim_beep.dart';
 import 'camera_input.dart';
 import 'enhance.dart';
+import 'exposure_guide.dart';
 import 'history.dart';
 import 'logo.dart';
 import 'language_detector.dart';
@@ -89,6 +90,16 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
   double _exposure = 0;
   double _minExposure = 0;
   double _maxExposure = 0;
+
+  /// Luminosité réglée à la main (curseur, profil) : plus d'exposition
+  /// automatique. Curseur remis à 0 : automatique de nouveau.
+  bool _exposureManual = false;
+  final ExposureGuide _exposureGuide = ExposureGuide();
+
+  /// Point de mesure de la lumière et de mise au point envoyé à la caméra
+  /// (centre de la zone jaune), et quand.
+  Offset? _meterPoint;
+  DateTime? _meterAt;
   String _lastSpoken = '';
 
   /// Texte d'origine quand [_lastSpoken] est une traduction.
@@ -338,10 +349,13 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
         _minExposure = await c.getMinExposureOffset();
         _maxExposure = await c.getMaxExposureOffset();
         _exposure = 0;
+        _exposureManual = false;
+        _exposureGuide.reset();
       } catch (_) {
         _minExposure = 0;
         _maxExposure = 0;
       }
+      _meterPoint = null;
       if (!s.photoMode) await c.startImageStream(_onFrame);
       if (_closed || !mounted) {
         await c.dispose();
@@ -494,6 +508,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     final cam = _camera;
     if (cam == null) return;
     _frameImage = image; // pour l'image jointe à un « Mal lu »
+    _adjustCamera(image, cam);
     final info = describeCameraImage(image);
     final frame = buildInputImage(image, cam, _orientation);
     if (frame == null) {
@@ -799,6 +814,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
           '${ignored.isEmpty ? '' : ', ${ignored.length} ignorée(s) : ${reasons.join(', ')}'}'
           '${_style.learned ? '\nAspect des sous-titres appris' : ''}'
           '${_learnedDiag()}'
+          '${!_exposureManual && _exposure != 0 ? '\nLuminosité automatique : ${_exposure.toStringAsFixed(1).replaceAll('.', ',')}' : ''}'
           '${_speech.lastDelay == null ? '' : '\nVoix : ${_secs(_speech.lastDelay!)} après l\'apparition du sous-titre (moyenne ${_secs(_speech.averageDelay!)})'}'
           '${_speech.dropped == 0 ? '' : '\n${_speech.dropped} sous-titre(s) non dit(s) : voix trop en retard'}'
           '${rawText.isEmpty ? '' : '\n« $rawText »'}';
@@ -2055,7 +2071,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
         left: s.roiLeft,
         right: s.roiRight,
         zoom: _zoom,
-        exposure: _exposure,
+        exposure: _exposureManual ? _exposure : 0,
       );
 
   /// Profils de zone : une puce par profil (un toucher = zone, zoom et
@@ -2101,6 +2117,9 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     _tracker.reset();
     if (_maxZoom > _minZoom) await _setZoom(p.zoom.clamp(_minZoom, _maxZoom).toDouble());
     if (_maxExposure > _minExposure) {
+      // Profil avec une luminosité choisie : réglage à la main ; 0 : automatique.
+      _exposureManual = p.exposure.abs() >= 0.05;
+      _exposureGuide.reset();
       await _setExposure(p.exposure.clamp(_minExposure, _maxExposure).toDouble());
     }
     _announce('Profil ${p.name}');
@@ -2145,7 +2164,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
       left: s.roiLeft,
       right: s.roiRight,
       zoom: _zoom,
-      exposure: _exposure,
+      exposure: _exposureManual ? _exposure : 0,
     );
     setState(() => s.zoneProfilesJson = encodeProfiles(upsertProfile(_profiles, p)));
     _announce('Profil $n enregistré');
@@ -2215,6 +2234,56 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     try {
       await _controller?.setExposureOffset(v);
     } catch (_) {}
+  }
+
+  /// Curseur de luminosité : réglage à la main ; remis au milieu (0), la
+  /// caméra repasse en exposition automatique.
+  void _onExposureSlider(double v) {
+    _exposureManual = v.abs() >= 0.05;
+    _exposureGuide.reset();
+    _setExposure(_exposureManual ? v : 0);
+  }
+
+  /// Zone des sous-titres dans l'image « à l'endroit » (fractions).
+  Rect get _cameraZone {
+    final crop = _crop;
+    return Rect.fromLTRB(
+      crop.ox + s.roiLeft * crop.vw,
+      crop.oy + _roiTop * crop.vh,
+      crop.ox + s.roiRight * crop.vw,
+      crop.oy + _roiBottom * crop.vh,
+    );
+  }
+
+  /// Réglages de la caméra pour bien voir les sous-titres (03/12/2026,
+  /// « améliore la détection du texte ») :
+  /// - lumière mesurée et mise au point sur la zone jaune, plutôt que sur
+  ///   toute la pièce (la télé était souvent brûlée, ou floue) ;
+  /// - exposition automatique ([ExposureGuide]) si la zone reste trop claire.
+  void _adjustCamera(CameraImage image, CameraDescription cam) {
+    final c = _controller;
+    if (c == null || !c.value.isInitialized || s.screenSource) return;
+    final zone = _cameraZone;
+    final now = DateTime.now();
+    final point = Offset(zone.center.dx.clamp(0.0, 1.0), zone.center.dy.clamp(0.0, 1.0));
+    final moved = _meterPoint == null || (_meterPoint! - point).distance > 0.04;
+    if (moved && (_meterAt == null || now.difference(_meterAt!) > const Duration(seconds: 1))) {
+      _meterPoint = point;
+      _meterAt = now;
+      if (c.value.exposurePointSupported) c.setExposurePoint(point).catchError((_) {});
+      if (c.value.focusPointSupported) c.setFocusPoint(point).catchError((_) {});
+    }
+    if (_exposureManual || _maxExposure <= _minExposure) return;
+    final light = zoneLight(image, cam, _orientation, zone);
+    if (light == null) return;
+    final next = _exposureGuide.next(
+      mean: light.mean,
+      clipped: light.clipped,
+      current: _exposure,
+      min: _minExposure,
+      max: _maxExposure,
+    );
+    if (next != null) _setExposure(next);
   }
 
   Future<void> _openSettings() async {
@@ -2898,8 +2967,8 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
             value: _exposure.clamp(_minExposure, _maxExposure).toDouble(),
             min: _minExposure,
             max: _maxExposure,
-            label: _exposure.toStringAsFixed(1),
-            onChanged: _setExposure,
+            label: _exposureManual ? _exposure.toStringAsFixed(1) : 'auto',
+            onChanged: _onExposureSlider,
           ),
         ),
       ),

@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:voxliso/history.dart';
+import 'package:voxliso/exposure_guide.dart';
 import 'package:voxliso/language_detector.dart';
 import 'package:voxliso/aim_beep.dart';
 import 'package:voxliso/zone_profiles.dart';
@@ -1170,6 +1171,41 @@ void main() {
       // Tiret vu une seule fois sur 6 lectures : ignoré.
       expect(restoreParts('Tu viens ? Non.', ['Tu viens ? ¦ Non.', for (var i = 0; i < 5; i++) 'Tu viens ? Non.']),
           'Tu viens ? Non.');
+    });
+  });
+
+  group('Exposition automatique pour la télé', () {
+    test('zone brûlée deux images de suite : on baisse de 0,5', () {
+      var now = DateTime(2026, 12, 3, 19);
+      final g = ExposureGuide(clock: () => now);
+      double? next(double mean, double clipped, double current) =>
+          g.next(mean: mean, clipped: clipped, current: current, min: -4, max: 4);
+      expect(next(220, 0.5, 0), isNull); // une seule image : on attend
+      expect(next(220, 0.5, 0), -0.5);
+      // Pas plus d'un changement toutes les 1,5 s.
+      now = now.add(const Duration(milliseconds: 500));
+      expect(next(220, 0.5, -0.5), isNull);
+      expect(next(220, 0.5, -0.5), isNull);
+      now = now.add(const Duration(seconds: 2));
+      expect(next(220, 0.5, -0.5), -1.0);
+    });
+    test('jamais en dessous de −3, ni au-dessus de 0 en remontant', () {
+      var now = DateTime(2026, 12, 3, 19);
+      final g = ExposureGuide(clock: () => now);
+      g.next(mean: 230, clipped: 0.6, current: -3, min: -4, max: 4);
+      expect(g.next(mean: 230, clipped: 0.6, current: -3, min: -4, max: 4), isNull);
+      now = now.add(const Duration(seconds: 2));
+      g.next(mean: 30, clipped: 0, current: -0.3, min: -4, max: 4);
+      expect(g.next(mean: 30, clipped: 0, current: -0.3, min: -4, max: 4), 0.0);
+    });
+    test('bien exposé, ou sombre à 0 : rien ne change', () {
+      final g = ExposureGuide();
+      for (var i = 0; i < 4; i++) {
+        expect(g.next(mean: 110, clipped: 0.05, current: 0, min: -4, max: 4), isNull);
+        expect(g.next(mean: 30, clipped: 0, current: 0, min: -4, max: 4), isNull);
+      }
+      // Caméra sans réglage d'exposition.
+      expect(g.next(mean: 230, clipped: 0.6, current: 0, min: 0, max: 0), isNull);
     });
   });
 
