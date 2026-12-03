@@ -73,7 +73,17 @@ const List<List<String>> _confusions = [
   ['o', 'a'], ['a', 'o'], ['f', 't'], ['t', 'f'], ['i', 'j'], ['j', 'i'],
 ];
 
+/// Confusions sûres pour corriger un mot rare du dictionnaire vers un mot
+/// bien plus courant (« fo » -> « to », « bc » -> « be », « weiB » -> « weiß »).
+const List<List<String>> _realWordConfusions = [
+  ['rn', 'm'], ['m', 'rn'], ['cl', 'd'], ['vv', 'w'], ['li', 'h'], ['ii', 'u'], ['ri', 'n'],
+  ['c', 'e'], ['f', 't'], ['l', 'i'], ['i', 'l'], ['b', 'ß'],
+];
+
 final RegExp _token = RegExp(r'[\p{L}0-9|]+', unicode: true);
+/// « I » (pour « l ») ou « B » (pour « ß ») après une minuscule : « OttoIine »,
+/// « weiB » (pas « McDonald » ni « DiCaprio »).
+final RegExp _mixedCase = RegExp(r'\p{Ll}[IB]', unicode: true);
 final RegExp _hasLetter = RegExp(r'\p{L}', unicode: true);
 final RegExp _sentenceEnd = RegExp(r'[.!?…:]\s*$');
 final RegExp _noise = RegExp(r'[0-9|]');
@@ -154,7 +164,8 @@ class SpellFixer {
           context: context,
           before2: before2,
           before: before,
-          after: after);
+          after: after,
+          lang: lang);
       out.write(fixed);
       final n = _norm(fixed);
       before2 = n.isEmpty ? null : before;
@@ -180,17 +191,26 @@ class SpellFixer {
       WordContext? context,
       String? before2,
       String? before,
-      String? after}) {
+      String? after,
+      String lang = ''}) {
     if (!_hasLetter.hasMatch(word)) return word; // nombre
     final lower = word.toLowerCase();
-    if (lower.length < 3 || list.contains(lower)) return word;
-    // Majuscule au milieu d'une phrase : sans doute un nom propre, on n'y touche pas.
+    // Chiffre, « | » ou majuscule au milieu des minuscules (« weiB »,
+    // « OttoIine ») : sûrement une erreur de lecture.
+    final ocrNoise = _noise.hasMatch(word) || _mixedCase.hasMatch(word);
+    // Mots de 2 lettres (03/12/2026) : seulement s'ils ne sont pas des mots
+    // (« sc » -> « se », « n0 » -> « no »), et par une confusion typique.
+    final short = lower.length == 2;
+    if (lower.length < 2 || (short && list.contains(lower) && !ocrNoise)) return word;
     final first = word.substring(0, 1);
     final capitalized = first != first.toLowerCase();
+    if (short && capitalized && !ocrNoise) return word; // « Jo », « Al »
     final allCaps = word == word.toUpperCase() && word.length > 1;
-    // (Sauf s'il contient un chiffre ou un « | » : c'est alors une erreur de lecture.)
-    final ocrNoise = _noise.hasMatch(word);
-    if (capitalized && !allCaps && !atSentenceStart && !ocrNoise) return word;
+    // Majuscule au milieu d'une phrase : sans doute un nom propre, on n'y touche
+    // pas (sauf erreur de lecture). En allemand, les noms communs ont aussi une
+    // majuscule (« Riihe » -> « Ruhe ») : seulement vers un mot courant.
+    final germanNoun = lang == 'de' && capitalized && !allCaps && !atSentenceStart && !ocrNoise;
+    if (capitalized && !allCaps && !atSentenceStart && !ocrNoise && !germanNoun) return word;
 
     String? best;
     var bestRank = maxRank; // rang à ne pas dépasser
@@ -225,6 +245,53 @@ class SpellFixer {
       }
     }
 
+    // 0. Mot du dictionnaire, mais rare (03/12/2026) : « fo » (anglais),
+    //    « nao » (portugais), « spat » (allemand) sont des mots de la liste,
+    //    sans doute mal lus. Corrigé seulement vers un mot bien plus courant.
+    if (list.contains(lower)) {
+      if (list.learned.contains(lower) || (capitalized && !atSentenceStart && !ocrNoise)) return word;
+      final r0 = list.rank[lower]!;
+      if (r0 < 300 && !ocrNoise) return word;
+      final hasContext = context != null && (before != null || after != null);
+      final own = fit(lower);
+      void real(String candidate, {required bool accent}) {
+        final c = accent || !list.rank.containsKey(candidate) ? list.byNorm[_strip(candidate)] : candidate;
+        if (c == null || c == lower) return;
+        final r = list.rank[c]!;
+        if (r >= maxRank) return;
+        if (ocrNoise) {
+          if (r * 5 > r0) return;
+        } else if (accent) {
+          // Même mot sans ses accents : les suites de mots ne les distinguent pas.
+          if (r * 15 > r0) return;
+        } else if (hasContext) {
+          if (r * 15 > r0 || fit(c) <= own) return;
+        } else if (r * 100 > r0) {
+          return;
+        }
+        final score = r / (1 + 4 * fit(c));
+        if (score < bestScore) {
+          best = c;
+          bestScore = score;
+        }
+      }
+
+      real(lower, accent: true);
+      for (final rule in _realWordConfusions) {
+        var i = lower.indexOf(rule[0]);
+        while (i >= 0) {
+          real(lower.substring(0, i) + rule[1] + lower.substring(i + rule[0].length), accent: false);
+          i = lower.indexOf(rule[0], i + 1);
+        }
+      }
+      final found = best;
+      if (found == null) return word;
+      if (allCaps) return found.toUpperCase();
+      if (capitalized) return found[0].toUpperCase() + found.substring(1);
+      return found;
+    }
+    if (short || germanNoun) bestRank = math.min(maxRank, short ? 5000 : 10000);
+
     // 1. Accents oubliés : « ecole » -> « école ».
     consider(lower);
     // 2. Une confusion typique, à n'importe quelle position.
@@ -238,7 +305,7 @@ class SpellFixer {
     }
     // 3. Une lettre perdue ou en trop (« plaí » -> « plaît ») : mots de 4 lettres
     //    ou plus, et seulement vers un mot courant (rang < 10 000).
-    if (best == null && lower.length >= 4) {
+    if (best == null && lower.length >= 4 && !germanNoun) {
       final s = _strip(lower);
       final saved = bestRank;
       bestRank = math.min(maxRank, 10000);
@@ -254,9 +321,19 @@ class SpellFixer {
     }
     // 4. Deux mots collés (« sigentimènt » -> « si gentiment ») : deux mots
     //    courants (rang < 20 000) de 2 lettres ou plus.
-    if (best == null && lower.length >= 5) {
+    //    Un mot à majuscule (en début de phrase) est souvent un prénom
+    //    (« Leandro » n'est pas « le andro ») : coupé seulement si les deux
+    //    mots s'enchaînent d'habitude, ou sont tous deux très courants.
+    if (best == null && lower.length >= 5 && !germanNoun) {
       final split = _split(lower, list, math.min(maxRank, 20000));
-      if (split != null) best = split;
+      if (split != null) {
+        final parts = split.split(' ');
+        final name = capitalized && !allCaps && !ocrNoise;
+        final ok = !name ||
+            (context != null && context.follows(_norm(parts[0]), _norm(parts[1])) > 0) ||
+            (context == null && parts.every((p) => list.rank[p]! < 300));
+        if (ok) best = split;
+      }
     }
     final found = best;
     if (found == null || found == lower) return word;
