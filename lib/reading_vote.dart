@@ -463,15 +463,50 @@ class ReadingVote {
       {Iterable<double> confidences = const []}) {
     if (dict == null) return false;
     final words = [
-      for (final m in _cleanWord.allMatches(text))
+      for (final m in _cleanWord.allMatches(withoutSpeakers(text)))
         if (m[0]!.replaceAll(RegExp(r"['’]"), '').length >= 2) m[0]!,
     ];
     if (words.isEmpty) return false;
-    final known = words.where((w) => isKnownWord(w, dict)).length;
-    if (known < words.length * 0.9) return false;
+    if (!mostlyWords(words, dict, 0.9)) return false;
     final c = confidences.toList();
     if (c.isNotEmpty && c.reduce((a, b) => a + b) / c.length < 0.7) return false;
     return true;
+  }
+
+  static final RegExp _speakerLabel = RegExp(
+      r"^\s*\p{Lu}[\p{L}'’\-]*(?:\s+\p{Lu}[\p{L}'’\-]*)?\s*:\s+",
+      unicode: true);
+  static final RegExp _nameLike = RegExp(r'^\p{Lu}\p{Ll}{2,11}$', unicode: true);
+  static final RegExp _vowel = RegExp(r'[aeiouyàâäéèêëîïôöùûüáíóúãõåæœøı]', unicode: true);
+
+  /// Texte sans le nom de celui qui parle en tête de réplique (« LUCIA : »,
+  /// « Jason: »), comme dans les sous-titres de jeux vidéo.
+  static String withoutSpeakers(String text) => [
+        for (final part in text.split(kPartSep)) part.replaceFirst(_speakerLabel, ''),
+      ].join(kPartSep);
+
+  /// Mot qui ressemble à un prénom ou un nom (« Lucia », « Jason ») : une
+  /// majuscule puis 2 à 11 minuscules, avec une voyelle.
+  static bool isLikelyName(String word) {
+    final w = word.replaceAll(RegExp(r'[^\p{L}]', unicode: true), '');
+    return _nameLike.hasMatch(w) && _vowel.hasMatch(w.toLowerCase());
+  }
+
+  /// Au moins [share] des [words] sont des mots de la langue ou des noms
+  /// (« Lucia », « Vice »), avec au moins un vrai mot de la langue : les noms
+  /// des personnages ne font plus rater un sous-titre (retour du 06/12/2026,
+  /// GTA 6 : « souvent l'application loupe des phrases »).
+  static bool mostlyWords(List<String> words, WordList dict, double share) {
+    if (words.isEmpty) return false;
+    var known = 0, names = 0;
+    for (final w in words) {
+      if (isKnownWord(w, dict)) {
+        known++;
+      } else if (isLikelyName(w)) {
+        names++;
+      }
+    }
+    return known > 0 && known + names >= words.length * share;
   }
 
   static bool isKnownWord(String word, WordList? dict) {

@@ -274,7 +274,10 @@ class SubtitleStyle {
   /// Raison d'écarter ce groupe, ou null s'il a l'air d'un sous-titre.
   String? _reject(_Look l, Rect zone, bool busy, bool Function() sentence) {
     if (!learned) {
-      if (busy) return 'menu ou page';
+      // Image chargée (jeu vidéo : carte, objectifs, notifications) : une vraie
+      // phrase au milieu de la zone reste lue, sinon rien ne serait jamais dit
+      // et l'aspect des sous-titres jamais appris (retour du 06/12/2026, GTA 6).
+      if (busy) return _plausible(l, zone) && sentence() ? null : 'menu ou page';
       return _plausible(l, zone) || sentence() ? null : 'pas centré';
     }
     final r = l.height / height!;

@@ -1209,6 +1209,59 @@ void main() {
     });
   });
 
+  group('Jeux vidéo : dialogues rapides', () {
+    final dict = WordList.fromWords(['allez', 'on', 'bouge', 'y', 'va', 'je', 'ne', 'sais', 'pas', 'quoi']);
+
+    test('noms des personnages comptés comme des mots', () {
+      expect(ReadingVote.isLikelyName('Lucia'), isTrue);
+      expect(ReadingVote.isLikelyName('Xqzt'), isFalse);
+      expect(ReadingVote.looksClean('Allez Lucia, on bouge !', dict), isTrue);
+      expect(ReadingVote.looksClean('Lucia Jason', dict), isFalse); // aucun vrai mot
+      expect(ReadingVote.looksClean('LUCIA : Allez, on bouge !', dict), isTrue);
+      expect(ReadingVote.withoutSpeakers('Jason: Quoi ?').trim(), 'Quoi ?');
+    });
+    test('sous-titre bref avec un nom : dit quand même', () {
+      final t = SubtitleTracker()..dictionary = () => dict;
+      expect(t.push('Allez Lucia, on bouge !'), isNull);
+      expect(t.push('Je ne sais pas quoi.'), 'Allez Lucia, on bouge !');
+      expect(t.missed, 0);
+    });
+    test('réplique redite après 3 s : dite de nouveau', () {
+      var now = DateTime(2026, 12, 6, 20);
+      final t = SubtitleTracker(stableFrames: 1)..clock = () => now;
+      expect(t.push('Allez, on y va !'), 'Allez, on y va !');
+      for (var i = 0; i < 3; i++) {
+        t.push('');
+      }
+      now = now.add(const Duration(seconds: 4));
+      expect(t.push('Allez, on y va !'), 'Allez, on y va !');
+      // Revue tout de suite (reflet, image manquée) : pas redite.
+      for (var i = 0; i < 3; i++) {
+        t.push('');
+      }
+      now = now.add(const Duration(milliseconds: 800));
+      expect(t.push('Allez, on y va !'), isNull);
+    });
+    test('sous-titre vu trop peu de temps : compté pour le diagnostic', () {
+      final t = SubtitleTracker()..dictionary = () => dict;
+      expect(t.push('Xqzt brmw vlop'), isNull);
+      expect(t.push('Je ne sais pas quoi.'), isNull);
+      expect(t.missed, 1);
+      // Le début du sous-titre suivant (en train d'apparaître) ne compte pas.
+      final u = SubtitleTracker()..dictionary = () => dict;
+      u.push('Je ne');
+      u.push('Je ne sais pas quoi.');
+      expect(u.missed, 0);
+    });
+    test('image chargée (interface du jeu) : une vraie phrase au milieu reste lue', () {
+      const zone = Rect.fromLTRB(0.15, 0.62, 0.85, 0.95);
+      const sub = Rect.fromLTRB(0.3, 0.83, 0.7, 0.87);
+      final st = SubtitleStyle();
+      expect(st.filter([SeenGeom(sub, 'Je ne sais pas quoi.')], zone: zone, visibleLines: 12, dict: dict).kept, {0});
+      expect(st.filter([SeenGeom(sub, 'Allez !')], zone: zone, visibleLines: 12, dict: dict).kept, isEmpty);
+    });
+  });
+
   group('Bips de cadrage', () {
     test('rien dans la zone : pas de bip', () {
       expect(aimBeepHz(0, 1), isNull);
