@@ -37,9 +37,10 @@ bool looksFragmented(String text) {
 
 /// Un sous-titre déjà dit, et la dernière image où il a été vu.
 class _Said {
-  _Said(this.norm, this.seen);
+  _Said(this.norm, this.seen, this.seenAt);
   String norm;
   int seen;
+  DateTime seenAt;
 }
 
 class _Token {
@@ -79,6 +80,17 @@ class SubtitleTracker {
   /// vu (≈ 3 s) : c'est alors le même, relu après un reflet ou un passage
   /// devant l'écran. Plus tard, c'est une nouvelle réplique (« Non. » … « Non. »).
   static const int repeatWindow = 9;
+
+  /// … et au plus 3 s : sur un téléphone lent (0,8 s par image), 9 images
+  /// faisaient 7 s, et une réplique courte redite (« Allez ! ») était sautée
+  /// (retour du 06/12/2026, GTA 6 : « souvent l'application loupe des phrases »).
+  static const Duration repeatTime = Duration(seconds: 3);
+
+  /// Horloge (remplaçable dans les tests).
+  DateTime Function() clock = DateTime.now;
+
+  /// Sous-titres vus trop peu de temps et jamais dits (diagnostic).
+  int missed = 0;
   static const int _minOverlapWords = 3;
   static const int _historySize = 4;
   static const int _maxReadings = 10;
@@ -196,6 +208,7 @@ class SubtitleTracker {
       final pending = _takePending(briefOk: _blank >= 1);
       _blank++;
       if (_blank >= 2) {
+        if (pending == null) _countMissed(null);
         _candidate = null;
         _candidateNorm = '';
         _count = 0;
@@ -218,7 +231,10 @@ class SubtitleTracker {
     if (_candidate != null && similarity(norm, _candidateNorm) >= _sameReading) {
       _count++;
       // Toujours affiché : il reste « vu à l'instant ».
-      if (_candidateDone) _shown?.seen = _frame;
+      if (_candidateDone) {
+        _shown?.seen = _frame;
+        _shown?.seenAt = clock();
+      }
       // Dit dès sa 1re image, il s'est allongé à l'image suivante (il finissait
       // d'apparaître) : sa fin est dite aussi.
       if (_candidateDone && _saidAtFirstSight && _count == 2 && norm.length > _candidateNorm.length) {
@@ -235,7 +251,8 @@ class SubtitleTracker {
       // Nouveau sous-titre : le précédent, s'il attendait d'être départagé (ou
       // s'il n'a été vu qu'une fois), est dit d'abord.
       pending = _takePending(briefOk: true, next: norm);
-      _firstSeen = DateTime.now();
+      if (pending == null) _countMissed(norm);
+      _firstSeen = clock();
       _saidAtFirstSight = false;
       _shown = null;
       _candidate = text;
@@ -326,12 +343,20 @@ class SubtitleTracker {
     final dict = dictionary?.call();
     if (dict == null) return false;
     final words = [
-      for (final m in _word.allMatches(_candidate!))
+      for (final m in _word.allMatches(ReadingVote.withoutSpeakers(_candidate!)))
         if (m.group(0)!.replaceAll(RegExp(r"['’]"), '').length >= 2) m.group(0)!,
     ];
-    if (words.isEmpty) return false;
-    final known = words.where((w) => ReadingVote.isKnownWord(w, dict)).length;
-    return known >= words.length * 0.8;
+    // Noms des personnages (« Lucia », « Jason ») comptés comme des mots.
+    return ReadingVote.mostlyWords(words, dict, 0.8);
+  }
+
+  /// Sous-titre en cours abandonné sans avoir été dit : compté (diagnostic),
+  /// sauf s'il n'était que le début du texte suivant ou presque vide.
+  void _countMissed(String? next) {
+    if (_candidate == null || _candidateDone) return;
+    if (_candidateNorm.replaceAll(' ', '').length < 4) return;
+    if (next != null && ' $next '.contains(' $_candidateNorm ')) return;
+    missed++;
   }
 
   /// Dit le sous-titre en cours : texte obtenu en combinant toutes ses lectures.
@@ -354,10 +379,12 @@ class SubtitleTracker {
     for (final said in _history) {
       // Vu il y a longtemps : une nouvelle réplique, même si elle lui ressemble.
       if (_frame - said.seen > repeatWindow) continue;
+      if (clock().difference(said.seenAt) > repeatTime) continue;
       // Le même sous-titre, ou une partie de lui (ex. une ligne qui disparaît).
       if (similarity(norm, said.norm) >= _alreadySaid ||
           (normWordCount >= 3 && ' ${said.norm} '.contains(' $norm '))) {
         said.seen = _frame;
+        said.seenAt = clock();
         _shown = said;
         return null;
       }
@@ -374,7 +401,7 @@ class SubtitleTracker {
 
     _lastWords = words;
     _lastEmitFrame = _frame;
-    final entry = _Said(norm, _frame);
+    final entry = _Said(norm, _frame, clock());
     _history.add(entry);
     _shown = entry;
     if (_history.length > _historySize) _history.removeAt(0);

@@ -542,7 +542,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     final main = found.fromMirror ? const <TextLine>[] : found.inZone;
     final up = frame.uprightSize;
     final second = await _enhancedPass(image, cam,
-        showBoxes: main.isEmpty, visibleLines: _realCount(found.all.map((l) => l.text)), seen: [
+        showBoxes: main.isEmpty, visibleLines: _lastRealVisible, seen: [
       for (final l in main)
         Rect.fromLTRB(l.boundingBox.left / up.width, l.boundingBox.top / up.height,
             l.boundingBox.right / up.width, l.boundingBox.bottom / up.height),
@@ -774,7 +774,10 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     }
     // Seulement les sous-titres : menus, panneaux du décor, bandeaux écartés.
     SeenGeom geom(TextLine l) => _geomOf(l, w, h);
-    final realVisible = _realCount(all.map((l) => l.text));
+    final realVisible = _realCount(all.map((l) => l.text), [
+      for (final l in all) (l.boundingBox.center.dx / w - crop.ox) / crop.vw,
+    ]);
+    _lastRealVisible = realVisible;
     final main = _onlySubtitles(lines, geom,
         zone: Rect.fromLTRB(left / w, top / h, right / w, bottom / h),
         visible: realVisible, key: _cameraStyleKey);
@@ -817,6 +820,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
           '${!_exposureManual && _exposure != 0 ? '\nLuminosité automatique : ${_exposure.toStringAsFixed(1).replaceAll('.', ',')}' : ''}'
           '${_speech.lastDelay == null ? '' : '\nVoix : ${_secs(_speech.lastDelay!)} après l\'apparition du sous-titre (moyenne ${_secs(_speech.averageDelay!)})'}'
           '${_speech.dropped == 0 ? '' : '\n${_speech.dropped} sous-titre(s) non dit(s) : voix trop en retard'}'
+          '${_tracker.missed == 0 ? '' : '\n${_tracker.missed} sous-titre(s) vu(s) trop peu de temps, non dit(s)'}'
           '${rawText.isEmpty ? '' : '\n« $rawText »'}';
     });
 
@@ -871,10 +875,25 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
   }
 
   /// Lignes réelles d'une image ([isRealLine]) : pour reconnaître un menu ou une page.
-  int _realCount(Iterable<String> texts) {
+  /// Seules comptent les lignes du milieu de l'image (de 20 à 80 % de la
+  /// largeur) : un menu ou une page remplit le milieu, alors que l'interface
+  /// d'un jeu vidéo (carte, munitions, notifications) est dans les coins
+  /// (retour du 06/12/2026, GTA 6). [centers] : centre de chaque ligne en
+  /// fraction de la largeur visible.
+  int _realCount(Iterable<String> texts, [Iterable<double>? centers]) {
     final dict = _tracker.dictionary?.call();
-    return texts.where((t) => isRealLine(t, dict)).length;
+    final t = texts.toList();
+    final c = centers?.toList();
+    var n = 0;
+    for (var i = 0; i < t.length; i++) {
+      if (c != null && i < c.length && (c[i] < 0.2 || c[i] > 0.8)) continue;
+      if (isRealLine(t[i], dict)) n++;
+    }
+    return n;
   }
+
+  /// Lignes réelles du milieu de la dernière image caméra ([_realCount]).
+  int _lastRealVisible = 0;
 
   static String _secs(Duration d) =>
       '${(d.inMilliseconds / 1000).toStringAsFixed(1).replaceAll('.', ',')} s';
@@ -1002,7 +1021,8 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     // Seulement les sous-titres : menus de l'application, titres, commentaires écartés.
     SeenGeom geom(ScreenLine l) => SeenGeom(l.rect, l.text);
     final styleKey = 'screen|${f.landscape}';
-    final realVisible = _realCount(f.lines.map((l) => l.text));
+    final realVisible =
+        _realCount(f.lines.map((l) => l.text), [for (final l in f.lines) l.rect.center.dx]);
     final main = _onlySubtitles(inZone, geom,
         zone: Rect.fromLTRB(0, top, 1, bottom), visible: realVisible, key: styleKey);
     final ignored = {...main.ignored};
