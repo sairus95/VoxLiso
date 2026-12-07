@@ -20,6 +20,18 @@ class AiStatsScreen extends StatelessWidget {
   static String _day(DateTime d) => '${_two(d.day)}/${_two(d.month)}';
   static String _pc(double v) => '${v.toStringAsFixed(1).replaceAll('.', ',')} %';
 
+  /// Film en cours, en direct (07/12/2026) : on voit l'IA travailler sans
+  /// attendre la fin de la lecture.
+  static String _currentText(AiSession f) {
+    if (f.subtitles == 0) return 'Lecture en cours : aucun sous-titre dit pour l\'instant.';
+    final rest = math.max(0, AiStats.minSubtitles - f.subtitles);
+    return 'Depuis ${f.start.hour} h ${_two(f.start.minute)} : ${f.subtitles} sous-titre(s), '
+        '${_pc(f.knownPercent)} de mots reconnus. Réparations : ${f.learnedFixes} erreur(s) apprise(s), '
+        '${f.phrases} bout(s) de phrase, ${f.corrections} correction(s). '
+        'Mots : ${f.learned} appris, ${f.forgotten} oublié(s). ${f.misreads} « Mal lu ».'
+        '${rest > 0 ? ' Compté comme un film à partir de ${AiStats.minSubtitles} sous-titres (encore $rest).' : ''}';
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -50,6 +62,11 @@ class AiStatsScreen extends StatelessWidget {
                 label: const Text('Écouter le résumé'),
               ),
             ),
+          if (stats.current != null) ...[
+            const SizedBox(height: 16),
+            Text('Film en cours', style: theme.textTheme.titleSmall),
+            Text(_currentText(stats.current!)),
+          ],
           const SizedBox(height: 16),
           Text('Mots reconnus, semaine par semaine', style: theme.textTheme.titleSmall),
           const SizedBox(height: 8),
