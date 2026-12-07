@@ -294,11 +294,15 @@ class WordLearner {
   void _review(_Lang l, String lang, String lower, _Word info, double weight,
       List<OcrReading> readings, List<Set<String>> tokens, WordList dict, int day) {
     final norm = normalizeForCompare(lower);
-    var contra = 0;
+    // Contredit si une lecture sur trois au moins (une seule s'il y en a 1
+    // ou 2) donne à sa place un mot qui lui ressemble : un sous-titre lu 10
+    // fois peut avoir une image floue (07/12/2026).
+    var bad = 0;
     for (var i = 0; i < readings.length; i++) {
       if (tokens[i].contains(norm)) continue;
-      if (_similarBaseWord(norm, tokens[i], dict)) contra = 1;
+      if (_similarBaseWord(norm, tokens[i], dict)) bad++;
     }
+    final contra = bad > 0 && bad * 3 >= readings.length ? 1 : 0;
     final updated = _Word(
       uses: info.uses + (weight >= 0.75 && contra == 0 ? 1 : 0),
       day: day,
@@ -352,6 +356,9 @@ class WordLearner {
     if (readings.isEmpty) return 0.5;
     final have = tokens.where((t) => t.contains(norm)).length;
     if (have < readings.length) {
+      // Sous-titre lu de nombreuses fois (lectures gardées jusqu'à ce qu'il
+      // disparaisse) : une image floue ne retire pas l'accord (07/12/2026).
+      if (readings.length >= 4 && have >= readings.length * 3 / 4) return 0.75;
       return readings.length >= 3 && have >= readings.length * 2 / 3 ? 0.5 : 0;
     }
     final frames = <int>{};

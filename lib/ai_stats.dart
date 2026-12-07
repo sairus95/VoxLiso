@@ -130,17 +130,62 @@ class AiStats {
   /// Une lecture plus courte n'est pas comptée comme un film.
   static const int minSubtitles = 10;
 
+  /// Film interrompu (application fermée ou arrêtée par le téléphone) repris
+  /// si la lecture reprend dans ce délai (07/12/2026).
+  static const Duration resumeGap = Duration(minutes: 15);
+
   final List<AiSession> sessions = [];
   AiSession? _current;
+
+  /// Film en cours au dernier enregistrement d'une lecture précédente : déjà
+  /// dans [sessions] s'il a assez de sous-titres ; repris par [resumeSession].
+  AiSession? _paused;
   int _learnedAtStart = 0, _forgottenAtStart = 0;
+
+  /// Mots appris / oubliés déjà comptés dans le film repris.
+  int _learnedBefore = 0, _forgottenBefore = 0;
 
   bool get running => _current != null;
 
+  /// Film en cours (affiché en direct dans « Évolution de l'IA »).
+  AiSession? get current => _current;
+
   /// Début d'une lecture ; [learnedTotal] et [forgottenTotal] : compteurs de l'IA.
   void startSession(DateTime now, {int learnedTotal = 0, int forgottenTotal = 0}) {
+    _paused = null;
     _current = AiSession(start: now);
     _learnedAtStart = learnedTotal;
     _forgottenAtStart = forgottenTotal;
+    _learnedBefore = _forgottenBefore = 0;
+  }
+
+  /// Lecture qui continue après la réouverture de l'application : le film
+  /// interrompu continue (s'il date de moins de [resumeGap]), sinon un
+  /// nouveau film commence.
+  void resumeSession(DateTime now, {int learnedTotal = 0, int forgottenTotal = 0}) {
+    final p = _paused;
+    if (_current != null) return;
+    if (p == null || now.difference(p.end) > resumeGap) {
+      startSession(now, learnedTotal: learnedTotal, forgottenTotal: forgottenTotal);
+      return;
+    }
+    sessions.remove(p);
+    _paused = null;
+    _current = p;
+    _learnedAtStart = learnedTotal;
+    _forgottenAtStart = forgottenTotal;
+    _learnedBefore = p.learned;
+    _forgottenBefore = p.forgotten;
+  }
+
+  /// Met à jour le film en cours (fin, mots appris et oubliés) avant de
+  /// l'enregistrer : un film interrompu n'est plus perdu.
+  void checkpoint(DateTime now, {int learnedTotal = 0, int forgottenTotal = 0}) {
+    final s = _current;
+    if (s == null) return;
+    s.end = now;
+    s.learned = _learnedBefore + math.max(0, learnedTotal - _learnedAtStart);
+    s.forgotten = _forgottenBefore + math.max(0, forgottenTotal - _forgottenAtStart);
   }
 
   static final RegExp _word = RegExp(r"[\p{L}'’]+", unicode: true);
@@ -168,12 +213,10 @@ class AiStats {
 
   /// Fin d'une lecture : le film est gardé s'il a au moins [minSubtitles] sous-titres.
   AiSession? endSession(DateTime now, {int learnedTotal = 0, int forgottenTotal = 0}) {
+    checkpoint(now, learnedTotal: learnedTotal, forgottenTotal: forgottenTotal);
     final s = _current;
     _current = null;
     if (s == null || s.subtitles < minSubtitles) return null;
-    s.end = now;
-    s.learned = math.max(0, learnedTotal - _learnedAtStart);
-    s.forgotten = math.max(0, forgottenTotal - _forgottenAtStart);
     sessions.add(s);
     if (sessions.length > maxSessions) sessions.removeRange(0, sessions.length - maxSessions);
     return s;
@@ -236,7 +279,12 @@ class AiStats {
     return b.toString();
   }
 
-  String encode() => jsonEncode({'version': 1, 'sessions': [for (final s in sessions) s.toJson()]});
+  /// Films, et le film en cours (appeler [checkpoint] avant).
+  String encode() => jsonEncode({
+        'version': 1,
+        'sessions': [for (final s in sessions) s.toJson()],
+        if (_current != null) 'current': _current!.toJson(),
+      });
 
   /// Relit les films ; un texte illisible donne des statistiques vides.
   static AiStats decode(String? text) {
@@ -248,8 +296,16 @@ class AiStats {
         final s = AiSession.fromJson(j);
         if (s != null) st.sessions.add(s);
       }
+      // Film en cours quand l'application s'est fermée : compté comme un film
+      // (s'il a assez de sous-titres), ou repris si la lecture continue.
+      final c = AiSession.fromJson(data['current']);
+      if (c != null) {
+        st._paused = c;
+        if (c.subtitles >= minSubtitles) st.sessions.add(c);
+      }
     } catch (_) {
       st.sessions.clear();
+      st._paused = null;
     }
     return st;
   }

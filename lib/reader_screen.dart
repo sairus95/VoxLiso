@@ -150,15 +150,38 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
   /// Évolution de l'IA : un « film » par lecture (rien n'est envoyé).
   late final AiStats _aiStats = AiStats.decode(s.aiStatsJson);
 
-  void _startAiSession() =>
-      _aiStats.startSession(DateTime.now(),
+  Timer? _aiTimer;
+
+  void _startAiSession({bool resume = false}) {
+    final now = DateTime.now();
+    if (resume) {
+      _aiStats.resumeSession(now,
           learnedTotal: _learner.learnedTotal, forgottenTotal: _learner.forgottenTotal);
+    } else {
+      _aiStats.startSession(now,
+          learnedTotal: _learner.learnedTotal, forgottenTotal: _learner.forgottenTotal);
+    }
+    // Film enregistré toutes les 30 s : rien n'est perdu si l'application se
+    // ferme ou si le téléphone l'arrête (07/12/2026).
+    _aiTimer?.cancel();
+    _aiTimer = Timer.periodic(const Duration(seconds: 30), (_) => _saveAiStats());
+  }
+
+  /// Enregistre le film en cours sans le terminer.
+  void _saveAiStats() {
+    if (!_aiStats.running) return;
+    _aiStats.checkpoint(DateTime.now(),
+        learnedTotal: _learner.learnedTotal, forgottenTotal: _learner.forgottenTotal);
+    s.aiStatsJson = _aiStats.encode();
+  }
 
   void _endAiSession() {
+    _aiTimer?.cancel();
+    _aiTimer = null;
     if (!_aiStats.running) return;
-    final film = _aiStats.endSession(DateTime.now(),
+    _aiStats.endSession(DateTime.now(),
         learnedTotal: _learner.learnedTotal, forgottenTotal: _learner.forgottenTotal);
-    if (film != null) s.aiStatsJson = _aiStats.encode();
+    s.aiStatsJson = _aiStats.encode();
   }
 
   /// Bouts de phrase connus, par langue (refaits quand la base de départ arrive).
@@ -264,8 +287,13 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
       _screen.frames.listen(_onScreenFrame);
       _screen.stopped.listen((_) => _stopReading());
       _screen.isRunning().then((running) {
-        // Capture restée active (application rouverte) : on reprend la lecture.
-        if (running && s.screenSource && mounted) setState(() => _reading = true);
+        // Capture restée active (application rouverte) : on reprend la lecture,
+        // et le film en cours dans « Évolution de l'IA » (07/12/2026 : il
+        // n'était plus compté, « impossible d'évaluer »).
+        if (running && s.screenSource && mounted) {
+          setState(() => _reading = true);
+          _startAiSession(resume: true);
+        }
       });
     } else if (s.screenSource) {
       s.source = 'camera';
@@ -479,6 +507,11 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed) _undim();
+    // Application cachée : apprentissage et film enregistrés tout de suite.
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.detached) {
+      if (_learnSaveTimer != null) _saveLearned();
+      _saveAiStats();
+    }
     // Mode écran : la lecture continue pendant que l'on regarde la vidéo.
     if (s.screenSource) return;
     // Pas sur « inactive » : le volet des notifications (bouton Pause) ou une
@@ -919,6 +952,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
       confidence: confidence,
       alternatives: [if (alternative != null) alternative],
     );
+    _takeFinished();
     if (toSay == null) return;
     // Un sous-titre est dit : sa taille et sa place servent à reconnaître les suivants.
     if (geoms.isNotEmpty) _style.learn(geoms, dict: _tracker.dictionary?.call());
@@ -971,11 +1005,12 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
             zone: Rect.fromLTRB(crop.ox, crop.oy, crop.ox + crop.vw, crop.oy + crop.vh),
           );
     final allReadings = [for (final r in _tracker.lastReadings) r.text];
+    final learnId = _tracker.emitted;
     _speakChain = _speakChain
         .then((_) => _speakSubtitle(whole.isEmpty ? text : whole, segments,
             dialogueStart: dialogueStart,
             appearedAt: appearedAt,
-            learnFrom: full ? (text: text, readings: readings) : null,
+            learnFrom: full ? (text: text, readings: readings, id: learnId) : null,
             shot: shot,
             readings: allReadings))
         .catchError((Object _) {});
@@ -1239,7 +1274,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
   Future<void> _speakSubtitle(String fullText, List<String> segments,
       {bool dialogueStart = false,
       DateTime? appearedAt,
-      ({String text, List<OcrReading> readings})? learnFrom,
+      ({String text, List<OcrReading> readings, int id})? learnFrom,
       _Shot? shot,
       List<String> readings = const []}) async {
     _appearedAt = appearedAt;
@@ -1255,8 +1290,9 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     if (list != null && s.learnWords && learnFrom != null && (!s.autoLang || before == lang)) {
       // Apprentissage sur le texte lu (avant correction). Pas quand la langue
       // vient de changer : la détection hésite peut-être, et ce serait
-      // apprendre des mots d'une autre langue.
-      _learn(lang, learnFrom.text, learnFrom.readings, list);
+      // apprendre des mots d'une autre langue. Fait quand le sous-titre
+      // disparaît, avec toutes ses lectures (07/12/2026).
+      _setLearnTarget((id: learnFrom.id, text: learnFrom.text, lang: lang, list: list, readings: learnFrom.readings));
     }
     // Ponctuation mal lue (« Viensl » → « Viens! »), erreurs apprises, bouts de
     // phrase connus (« qu'est-ce qne tu fais » → « que »), puis mot par mot
@@ -1426,6 +1462,43 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
           content: Text('Merci ! Vos mots confirmés seront partagés une fois par jour. '
               'Vous pouvez arrêter dans les Réglages.')));
     }
+  }
+
+  /// Sous-titre dit, en attente de ses dernières lectures pour apprendre.
+  ({int id, String text, String lang, WordList list, List<OcrReading> readings})? _learnTarget;
+
+  /// Lectures des sous-titres finis avant d'avoir été dits (la voix est en
+  /// retard sur l'écran) : par numéro de sous-titre.
+  final Map<int, List<OcrReading>> _finishedReadings = {};
+
+  void _setLearnTarget(({int id, String text, String lang, WordList list, List<OcrReading> readings}) t) {
+    _flushLearn();
+    _learnTarget = t;
+    final done = _finishedReadings.remove(t.id);
+    if (done != null) _flushLearn(done);
+  }
+
+  /// Sous-titres disparus de l'écran : on apprend avec toutes leurs lectures.
+  void _takeFinished() {
+    for (final f in _tracker.takeFinished()) {
+      if (_learnTarget?.id == f.id) {
+        _flushLearn(f.readings);
+      } else {
+        _finishedReadings[f.id] = f.readings;
+        while (_finishedReadings.length > 6) {
+          _finishedReadings.remove(_finishedReadings.keys.first);
+        }
+      }
+    }
+  }
+
+  /// Apprend le sous-titre en attente, avec [readings] si elles sont plus nombreuses.
+  void _flushLearn([List<OcrReading>? readings]) {
+    final t = _learnTarget;
+    if (t == null) return;
+    _learnTarget = null;
+    final all = readings != null && readings.length >= t.readings.length ? readings : t.readings;
+    _learn(t.lang, t.text, all, t.list);
   }
 
   /// Apprend les mots d'un sous-titre dit ; enregistré au plus toutes les 30 s.
@@ -2005,6 +2078,10 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     SystemBridge.setReadingState('off', screen: s.screenSource);
     _speech.stop();
     WakelockPlus.disable();
+    _tracker.finishCurrent();
+    _takeFinished();
+    _flushLearn();
+    _finishedReadings.clear();
     if (_learnSaveTimer != null) _saveLearned();
     _misread?.save();
     _endAiSession();
@@ -2311,6 +2388,8 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     // De nouvelles voix ont pu être installées depuis le dernier passage.
     _catalog.load(await _speech.rawVoices());
     if (!mounted) return;
+    _flushLearn();
+    _saveAiStats(); // « Évolution de l'IA » : film en cours à jour
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -2384,8 +2463,16 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     _dimTimer?.cancel();
     _locTimer?.cancel();
     _heldTimer?.cancel();
+    _flushLearn();
     if (_learnSaveTimer != null) _saveLearned();
-    _endAiSession();
+    // Mode écran : la capture peut continuer sans l'application ; le film est
+    // enregistré et sera repris à la réouverture.
+    if (s.screenSource && _reading) {
+      _aiTimer?.cancel();
+      _saveAiStats();
+    } else {
+      _endAiSession();
+    }
     _speech.boost.removeListener(_onBoost);
     if (_dimmed) {
       SystemBridge.setBrightness(-1);

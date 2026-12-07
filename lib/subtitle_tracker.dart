@@ -134,6 +134,32 @@ class SubtitleTracker {
   /// fin d'un sous-titre en direct qui défile).
   bool lastWasFull = true;
 
+  /// Numéro du dernier sous-titre dit en entier (voir [takeFinished]).
+  int emitted = 0;
+
+  /// Sous-titres dits qui viennent de disparaître, avec toutes leurs lectures,
+  /// y compris celles vues après qu'ils ont été dits (07/12/2026) : un
+  /// sous-titre dit dès sa 1re image n'a qu'une lecture, trop peu pour
+  /// apprendre un mot ; l'apprentissage attend qu'il disparaisse.
+  final List<({int id, List<OcrReading> readings})> _finished = [];
+
+  /// Sous-titres finis depuis le dernier appel (au plus 8 gardés).
+  List<({int id, List<OcrReading> readings})> takeFinished() {
+    final out = List.of(_finished);
+    _finished.clear();
+    return out;
+  }
+
+  /// Le sous-titre en cours est fini (lecture arrêtée) : voir [takeFinished].
+  void finishCurrent() => _finish();
+
+  void _finish() {
+    if (!_candidateDone || _readings.isEmpty) return;
+    if (_finished.isNotEmpty && _finished.last.id == emitted) return;
+    _finished.add((id: emitted, readings: List.unmodifiable(_readings)));
+    if (_finished.length > 8) _finished.removeAt(0);
+  }
+
   /// Sous-titre entier (toutes lectures combinées) du dernier texte rendu.
   String lastFull = '';
 
@@ -169,6 +195,7 @@ class SubtitleTracker {
     _candidateDone = false;
     _waited = false;
     _readings.clear();
+    _finished.clear();
     _blank = 0;
     _history.clear();
     _lastWords = const [];
@@ -209,6 +236,7 @@ class SubtitleTracker {
       _blank++;
       if (_blank >= 2) {
         if (pending == null) _countMissed(null);
+        _finish();
         _candidate = null;
         _candidateNorm = '';
         _count = 0;
@@ -252,6 +280,7 @@ class SubtitleTracker {
       // s'il n'a été vu qu'une fois), est dit d'abord.
       pending = _takePending(briefOk: true, next: norm);
       if (pending == null) _countMissed(norm);
+      _finish();
       _firstSeen = clock();
       _saidAtFirstSight = false;
       _shown = null;
@@ -262,7 +291,8 @@ class SubtitleTracker {
       _waited = false;
       _readings.clear();
     }
-    if (!_candidateDone) {
+    // Lectures gardées même après qu'il a été dit : elles servent à apprendre.
+    {
       _addReading(OcrReading(text, confidence: confidence, frame: _frame));
       for (final alt in alternatives) {
         final altNorm = normalizeForCompare(alt.text);
@@ -362,6 +392,7 @@ class SubtitleTracker {
   /// Dit le sous-titre en cours : texte obtenu en combinant toutes ses lectures.
   String? _emitCandidate() {
     _candidateDone = true;
+    emitted++;
     lastAppearedAt = _firstSeen;
     var text = ReadingVote.combine(_readings, dict: dictionary?.call(), context: context?.call());
     if (normalizeForCompare(text).isEmpty) text = _candidate!;
