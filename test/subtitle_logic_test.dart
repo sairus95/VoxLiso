@@ -1302,6 +1302,51 @@ void main() {
     });
   });
 
+  group('Phrases et mots écourtés', () {
+    final dict = WordList.fromWords(
+        ['je', 'ne', 'sais', 'pas', 'quoi', 'faire', 'ce', 'soir', 'on', 'va', 'au', 'garage', 'mes', 'amis', 'ami']);
+    test('fin de phrase apparue plus tard : dite (avant, avalée comme « déjà dit »)', () {
+      final t = SubtitleTracker(stableFrames: 1)..dictionary = () => dict;
+      expect(t.push('Je ne sais pas quoi faire'), 'Je ne sais pas quoi faire');
+      expect(t.push('Je ne sais pas quoi faire'), isNull);
+      expect(t.push('Je ne sais pas quoi faire ce soir'), 'ce soir');
+      expect(t.push('Je ne sais pas quoi faire ce soir'), isNull);
+    });
+    test('petite fin apparue plus tard : dite quand elle est revue', () {
+      final t = SubtitleTracker(stableFrames: 1)..dictionary = () => dict;
+      expect(t.push('Je ne sais pas quoi faire ce soir'), 'Je ne sais pas quoi faire ce soir');
+      expect(t.push('Je ne sais pas quoi faire ce soir'), isNull);
+      expect(t.push('Je ne sais pas quoi faire ce soir on'), isNull); // vue une fois
+      expect(t.push('Je ne sais pas quoi faire ce soir on'), 'on');
+      expect(t.push('Je ne sais pas quoi faire ce soir on'), isNull);
+    });
+    test('fin de phrase plus longue (autre lecture) : pas avalée comme « déjà dit »', () {
+      final t = SubtitleTracker(stableFrames: 1)..dictionary = () => dict;
+      expect(t.push('Je ne sais pas quoi faire'), 'Je ne sais pas quoi faire');
+      t.push('Je ne sais pas quoi faire');
+      t.push('Je ne sais pas quoi faire');
+      // Nouvelle lecture assez différente (deux lignes) : seule la suite est dite.
+      expect(t.push('Je ne sais pas quoi faire ce soir, on va au garage'), 'ce soir, on va au garage');
+    });
+    test('bout de bruit à la fin : pas dit', () {
+      final t = SubtitleTracker(stableFrames: 1)..dictionary = () => dict;
+      t.push('Je ne sais pas quoi faire');
+      t.push('Je ne sais pas quoi faire');
+      expect(t.push('Je ne sais pas quoi faire xqz'), isNull);
+      expect(t.push('Je ne sais pas quoi faire xqz'), isNull);
+    });
+    test('fin de mot coupée sur une lecture : la forme longue l\'emporte', () {
+      expect(
+          ReadingVote.combine([const OcrReading('Salut mes ami'), const OcrReading('Salut mes amis')],
+              dict: dict),
+          'Salut mes amis');
+      expect(
+          ReadingVote.combine([const OcrReading('Salut mes amis'), const OcrReading('Salut mes ami')],
+              dict: dict),
+          'Salut mes amis');
+    });
+  });
+
   group('Bips de cadrage', () {
     test('rien dans la zone : pas de bip', () {
       expect(aimBeepHz(0, 1), isNull);

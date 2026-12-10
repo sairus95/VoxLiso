@@ -92,6 +92,11 @@ class SubtitleTracker {
   /// Sous-titres vus trop peu de temps et jamais dits (diagnostic).
   int missed = 0;
 
+  /// Fin d'un sous-titre déjà dit apparue après coup (2e ligne, fin de phrase
+  /// qui s'affiche) : dite quand la lecture allongée est revue une 2e fois.
+  String? _tailNorm;
+  int _tailCount = 0;
+
   /// Plus longue suite d'images vides depuis la dernière fois qu'on a vu le
   /// dernier sous-titre dit. Tant qu'elle reste sous 3 (≈ 1 à 2 s), il est
   /// toujours à l'écran : jamais redit, même longtemps après (image figée,
@@ -190,6 +195,8 @@ class SubtitleTracker {
   _Said? _shown;
 
   void reset() {
+    _tailNorm = null;
+    _tailCount = 0;
     _lastShownGap = 0;
     _fragNorm = null;
     _fragCount = 0;
@@ -281,6 +288,22 @@ class SubtitleTracker {
         _saidAtFirstSight = false;
         final tail = _grownTail(text, norm);
         if (tail != null) return tail;
+      } else if (_candidateDone && _extendsSaid(norm, _lastWords.join(' '))) {
+        // Plus tard, la fin est apparue (2e ligne, fin de phrase) : dite quand
+        // cette lecture allongée est revue, pour ne pas dire un bout de bruit
+        // (retour du 10/12/2026 : « l'application écourte la fin des phrases »).
+        if (_tailNorm != null && similarity(norm, _tailNorm!) >= 0.8) {
+          _tailCount++;
+        } else {
+          _tailNorm = norm;
+          _tailCount = 1;
+        }
+        if (_tailCount >= 2) {
+          _tailNorm = null;
+          _tailCount = 0;
+          final tail = _grownTail(text, norm);
+          if (tail != null) return tail;
+        }
       }
       // On garde la lecture la plus complète de ce sous-titre.
       if (norm.length > _candidateNorm.length) {
@@ -295,6 +318,8 @@ class SubtitleTracker {
       _finish();
       _firstSeen = clock();
       _saidAtFirstSight = false;
+      _tailNorm = null;
+      _tailCount = 0;
       _shown = null;
       _candidate = text;
       _candidateNorm = norm;
@@ -448,6 +473,9 @@ class SubtitleTracker {
       // Le dernier sous-titre dit, resté à l'écran (pas de vrai blanc depuis) :
       // l'image est figée, on ne le redit pas, quel que soit le temps passé.
       final still = identical(said, _history.last) && _lastShownGap < _blankEndsRolling;
+      // Le même sous-titre, mais plus long (sa fin est apparue) : pas « déjà
+      // dit », seule la suite sera dite plus bas.
+      if (still && _extendsSaid(norm, said.norm)) break;
       if (!still) {
         // Vu il y a longtemps : une nouvelle réplique, même si elle lui ressemble.
         if (_frame - said.seen > repeatWindow) continue;
@@ -469,7 +497,10 @@ class SubtitleTracker {
     var overlap = _overlap(_lastWords, words);
     // Dit à l'instant (2 mots ou plus), il revient allongé : il était en train
     // d'apparaître, seule la suite est dite (« Je ne » puis « Je ne sais pas »).
-    if (overlap == 0 && _frame - _lastEmitFrame <= 2 && _startsWith(words, _lastWords)) {
+    final stillLast = _history.isNotEmpty && _lastShownGap < _blankEndsRolling;
+    if (overlap == 0 &&
+        (_frame - _lastEmitFrame <= 2 || stillLast) &&
+        _startsWith(words, _lastWords)) {
       overlap = _lastWords.length;
     }
 
@@ -490,6 +521,10 @@ class SubtitleTracker {
     return text;
   }
 
+  /// [norm] commence par tous les mots de [said] (au moins 2) et en a d'autres.
+  static bool _extendsSaid(String norm, String said) =>
+      _startsWith(norm.split(' '), said.split(' '));
+
   /// [words] commence par tous les mots de [start] (au moins 2), et en a d'autres.
   static bool _startsWith(List<String> words, List<String> start) {
     if (start.length < 2 || words.length <= start.length) return false;
@@ -505,7 +540,14 @@ class SubtitleTracker {
     final words = tokens.map((t) => t.normalized).toList();
     if (!_startsWith(words, _lastWords)) return null;
     final tail = tokens.sublist(_lastWords.length).map((t) => t.original).join(' ');
-    if (!ReadingVote.looksClean(tail, dictionary?.call())) return null;
+    final dict = dictionary?.call();
+    if (dict == null) return null;
+    final tailWords = [
+      for (final m in _word.allMatches(tail))
+        if (m.group(0)!.replaceAll(RegExp(r"['’]"), '').length >= 2) m.group(0)!,
+    ];
+    // Mots de la langue ou noms (« Lucia »), 70 % au moins.
+    if (!ReadingVote.mostlyWords(tailWords, dict, 0.7)) return null;
     _lastWords = words;
     _lastEmitFrame = _frame;
     _shown?.norm = norm;
