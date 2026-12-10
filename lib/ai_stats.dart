@@ -150,7 +150,7 @@ class AiStats {
   /// Depuis l'ouverture de l'application (non enregistré) : sous-titres dits,
   /// et ceux comptés dans un film. Si le 1er avance sans le 2nd, le film n'a
   /// pas démarré (diagnostic affiché dans « Évolution de l'IA », 10/12/2026).
-  int said = 0, counted = 0;
+  int spoken = 0, counted = 0;
 
   /// État de la lecture et de l'apprentissage, écrit par l'écran de lecture.
   String status = '';
@@ -201,7 +201,7 @@ class AiStats {
   /// Un sous-titre dit : ses mots reconnus et les réparations ([counts] de
   /// `correctSegments`).
   void addSubtitle({required String said, required String lang, WordList? dict, Map<String, int> counts = const {}}) {
-    said++;
+    spoken++;
     final s = _current;
     if (s == null) return;
     counted++;

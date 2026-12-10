@@ -138,7 +138,7 @@ void main() {
       st.addSubtitle(said: 'Non merci', lang: 'fr', dict: dict); // aucun film
       st.startSession(DateTime(2026, 12, 10, 20));
       st.addSubtitle(said: 'Non merci', lang: 'fr', dict: dict);
-      expect(st.said, 2);
+      expect(st.spoken, 2);
       expect(st.counted, 1);
     });
 

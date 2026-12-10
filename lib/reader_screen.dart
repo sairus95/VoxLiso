@@ -183,7 +183,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
         ? 'Apprentissage activé : ${_learner.wordCount()} mot(s) appris en tout.'
         : 'Apprentissage désactivé (Réglages, « Apprendre les mots ») : aucun mot n\'est appris.';
     return 'VoxLiso $kAppVersion. $reading$film $learn '
-        'Depuis l\'ouverture : ${_aiStats.said} sous-titre(s) dit(s), ${_aiStats.counted} compté(s) pour l\'IA.';
+        'Depuis l\'ouverture : ${_aiStats.spoken} sous-titre(s) dit(s), ${_aiStats.counted} compté(s) pour l\'IA.';
   }
 
   /// Enregistre le film en cours sans le terminer.
