@@ -747,6 +747,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     int ms, {
     bool feedTracker = true,
   }) {
+    _lastFixedTexts = const [];
     final w = upright.width;
     final h = upright.height;
     final crop = _crop;
@@ -801,6 +802,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
         ? _staticFilter.update([for (final l in candidates) l.text])
         : const <int>{};
     final fixed = {for (final i in fixedIdx) candidates[i]};
+    _lastFixedTexts = [for (final l in fixed) l.text];
     if (fixed.isNotEmpty) {
       lines.removeWhere(fixed.contains);
       mirrorLines.removeWhere(fixed.contains);
@@ -928,6 +930,9 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
   /// Lignes réelles du milieu de la dernière image caméra ([_realCount]).
   int _lastRealVisible = 0;
 
+  /// Lignes de la zone écartées comme texte fixe sur la dernière image.
+  List<String> _lastFixedTexts = const [];
+
   static String _secs(Duration d) =>
       '${(d.inMilliseconds / 1000).toStringAsFixed(1).replaceAll('.', ',')} s';
 
@@ -947,6 +952,14 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
       {Map<String, double> confidence = const {},
       OcrReading? alternative,
       List<SeenGeom> geoms = const []}) {
+    // Zone vide parce que le sous-titre déjà dit est devenu « texte fixe »
+    // (image figée, jeu en pause) : il est toujours là, ce n'est pas un blanc ;
+    // sinon il serait oublié puis redit quand le filtre le laisse repasser.
+    if (lineTexts.isEmpty &&
+        _lastFixedTexts.isNotEmpty &&
+        _tracker.isLastSaid(_keyed(_lastFixedTexts))) {
+      return;
+    }
     final toSay = _tracker.push(
       _keyed(lineTexts),
       confidence: confidence,
@@ -1024,6 +1037,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
 
   void _onScreenFrame(ScreenFrame f) {
     if (!s.screenSource || _closed || (_reading && _paused)) return;
+    _lastFixedTexts = const [];
     if (_locator != null) {
       _locScreenLandscape = f.landscape;
       _locator!.add([for (final l in f.lines) SeenLine(l.text, l.rect)]);
@@ -1049,6 +1063,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
         ? _staticFilter.update([for (final l in candidates) l.text])
         : const <int>{};
     final fixed = {for (final i in fixedIdx) candidates[i]};
+    _lastFixedTexts = [for (final l in fixed) l.text];
     if (fixed.isNotEmpty) {
       inZone.removeWhere(fixed.contains);
       inMirror.removeWhere(fixed.contains);
