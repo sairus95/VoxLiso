@@ -335,6 +335,13 @@ class SubtitleTracker {
     return _emitCandidate();
   }
 
+  /// Ressemblance qui suffit pour reconnaître le dernier sous-titre resté à
+  /// l'écran : 0,7 pour deux longues lectures (5 mots ou plus : l'erreur de
+  /// lecture s'y accumule), sinon 0,8 comme d'habitude (« Oui, monsieur. » puis
+  /// « Non, monsieur. » restent deux répliques).
+  static double _stillSimilarity(String a, String b) =>
+      a.split(' ').length >= 5 && b.split(' ').length >= 5 ? 0.7 : _alreadySaid;
+
   /// [text] (lignes de la zone écartées comme texte fixe) est le dernier
   /// sous-titre dit, toujours à l'écran : il compte comme vu (image figée),
   /// pour ne pas le redire quand le filtre du texte fixe le laisse repasser.
@@ -343,7 +350,7 @@ class SubtitleTracker {
     final norm = normalizeForCompare(text);
     if (norm.replaceAll(' ', '').length < 2) return false;
     final last = _history.last;
-    final same = similarity(norm, last.norm) >= 0.7 ||
+    final same = similarity(norm, last.norm) >= _stillSimilarity(norm, last.norm) ||
         (norm.split(' ').length >= 2 && ' ${last.norm} '.contains(' $norm ')) ||
         (last.norm.split(' ').length >= 2 && ' $norm '.contains(' ${last.norm} '));
     if (!same) return false;
@@ -447,7 +454,7 @@ class SubtitleTracker {
         if (clock().difference(said.seenAt) > repeatTime) continue;
       }
       // Le même sous-titre, ou une partie de lui (ex. une ligne qui disparaît).
-      if (similarity(norm, said.norm) >= (still ? 0.7 : _alreadySaid) ||
+      if (similarity(norm, said.norm) >= (still ? _stillSimilarity(norm, said.norm) : _alreadySaid) ||
           (normWordCount >= 3 && ' ${said.norm} '.contains(' $norm '))) {
         said.seen = _frame;
         said.seenAt = clock();
