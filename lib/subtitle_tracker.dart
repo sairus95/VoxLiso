@@ -91,6 +91,13 @@ class SubtitleTracker {
 
   /// Sous-titres vus trop peu de temps et jamais dits (diagnostic).
   int missed = 0;
+
+  /// Plus longue suite d'images vides depuis la dernière fois qu'on a vu le
+  /// dernier sous-titre dit. Tant qu'elle reste sous 3 (≈ 1 à 2 s), il est
+  /// toujours à l'écran : jamais redit, même longtemps après (image figée,
+  /// jeu en pause ; retour du 10/12/2026 : « si l'image est fixe, il faut que
+  /// l'application lise une fois les sous-titres, là elle ne s'arrête pas »).
+  int _lastShownGap = 0;
   static const int _minOverlapWords = 3;
   static const int _historySize = 4;
   static const int _maxReadings = 10;
@@ -183,6 +190,7 @@ class SubtitleTracker {
   _Said? _shown;
 
   void reset() {
+    _lastShownGap = 0;
     _fragNorm = null;
     _fragCount = 0;
     _readyNext = false;
@@ -234,6 +242,7 @@ class SubtitleTracker {
       // 1re (simple reflet ou image floue au milieu d'un sous-titre).
       final pending = _takePending(briefOk: _blank >= 1);
       _blank++;
+      if (_blank > _lastShownGap) _lastShownGap = _blank;
       if (_blank >= 2) {
         if (pending == null) _countMissed(null);
         _finish();
@@ -262,6 +271,9 @@ class SubtitleTracker {
       if (_candidateDone) {
         _shown?.seen = _frame;
         _shown?.seenAt = clock();
+        if (_shown != null && _history.isNotEmpty && identical(_shown, _history.last)) {
+          _lastShownGap = 0;
+        }
       }
       // Dit dès sa 1re image, il s'est allongé à l'image suivante (il finissait
       // d'apparaître) : sa fin est dite aussi.
@@ -321,6 +333,31 @@ class SubtitleTracker {
       return pending;
     }
     return _emitCandidate();
+  }
+
+  /// Ressemblance qui suffit pour reconnaître le dernier sous-titre resté à
+  /// l'écran : 0,7 pour deux longues lectures (5 mots ou plus : l'erreur de
+  /// lecture s'y accumule), sinon 0,8 comme d'habitude (« Oui, monsieur. » puis
+  /// « Non, monsieur. » restent deux répliques).
+  static double _stillSimilarity(String a, String b) =>
+      a.split(' ').length >= 5 && b.split(' ').length >= 5 ? 0.7 : _alreadySaid;
+
+  /// [text] (lignes de la zone écartées comme texte fixe) est le dernier
+  /// sous-titre dit, toujours à l'écran : il compte comme vu (image figée),
+  /// pour ne pas le redire quand le filtre du texte fixe le laisse repasser.
+  bool isLastSaid(String text) {
+    if (_history.isEmpty) return false;
+    final norm = normalizeForCompare(text);
+    if (norm.replaceAll(' ', '').length < 2) return false;
+    final last = _history.last;
+    final same = similarity(norm, last.norm) >= _stillSimilarity(norm, last.norm) ||
+        (norm.split(' ').length >= 2 && ' ${last.norm} '.contains(' $norm ')) ||
+        (last.norm.split(' ').length >= 2 && ' $norm '.contains(' ${last.norm} '));
+    if (!same) return false;
+    last.seen = _frame;
+    last.seenAt = clock();
+    _lastShownGap = 0;
+    return true;
   }
 
   /// Sous-titre prêt à dire juste après celui que [push] vient de renvoyer
@@ -408,15 +445,21 @@ class SubtitleTracker {
   String? _emit(String text, String norm) {
     final normWordCount = norm.split(' ').length;
     for (final said in _history) {
-      // Vu il y a longtemps : une nouvelle réplique, même si elle lui ressemble.
-      if (_frame - said.seen > repeatWindow) continue;
-      if (clock().difference(said.seenAt) > repeatTime) continue;
+      // Le dernier sous-titre dit, resté à l'écran (pas de vrai blanc depuis) :
+      // l'image est figée, on ne le redit pas, quel que soit le temps passé.
+      final still = identical(said, _history.last) && _lastShownGap < _blankEndsRolling;
+      if (!still) {
+        // Vu il y a longtemps : une nouvelle réplique, même si elle lui ressemble.
+        if (_frame - said.seen > repeatWindow) continue;
+        if (clock().difference(said.seenAt) > repeatTime) continue;
+      }
       // Le même sous-titre, ou une partie de lui (ex. une ligne qui disparaît).
-      if (similarity(norm, said.norm) >= _alreadySaid ||
+      if (similarity(norm, said.norm) >= (still ? _stillSimilarity(norm, said.norm) : _alreadySaid) ||
           (normWordCount >= 3 && ' ${said.norm} '.contains(' $norm '))) {
         said.seen = _frame;
         said.seenAt = clock();
         _shown = said;
+        if (identical(said, _history.last)) _lastShownGap = 0;
         return null;
       }
     }
@@ -434,6 +477,7 @@ class SubtitleTracker {
     _lastEmitFrame = _frame;
     final entry = _Said(norm, _frame, clock());
     _history.add(entry);
+    _lastShownGap = 0;
     _shown = entry;
     if (_history.length > _historySize) _history.removeAt(0);
 

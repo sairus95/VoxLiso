@@ -9,48 +9,58 @@
 <line x1="56" y1="30.0" x2="660" y2="30.0" stroke="#e5e5e5"/>
 <text x="48" y="34.0" text-anchor="end" fill="#555">100</text>
 <text x="56.0" y="306" text-anchor="middle" fill="#555">1.1.014</text>
-<text x="142.3" y="306" text-anchor="middle" fill="#555">1.1.015</text>
-<text x="228.6" y="306" text-anchor="middle" fill="#555">1.1.016</text>
-<text x="314.9" y="306" text-anchor="middle" fill="#555">1.1.017</text>
-<text x="401.1" y="306" text-anchor="middle" fill="#555">1.1.018</text>
-<text x="487.4" y="306" text-anchor="middle" fill="#555">1.1.019</text>
-<text x="573.7" y="306" text-anchor="middle" fill="#555">1.1.020</text>
-<text x="660.0" y="306" text-anchor="middle" fill="#555">1.1.021</text>
-<polyline fill="none" stroke="#888780" stroke-width="2" points="56.0,124.6 142.3,124.6 228.6,124.6 314.9,124.6 401.1,83.0 487.4,61.2 573.7,61.2 660.0,61.2"/>
+<text x="123.1" y="306" text-anchor="middle" fill="#555">1.1.015</text>
+<text x="190.2" y="306" text-anchor="middle" fill="#555">1.1.016</text>
+<text x="257.3" y="306" text-anchor="middle" fill="#555">1.1.017</text>
+<text x="324.4" y="306" text-anchor="middle" fill="#555">1.1.018</text>
+<text x="391.6" y="306" text-anchor="middle" fill="#555">1.1.019</text>
+<text x="458.7" y="306" text-anchor="middle" fill="#555">1.1.020</text>
+<text x="525.8" y="306" text-anchor="middle" fill="#555">1.1.021</text>
+<text x="592.9" y="306" text-anchor="middle" fill="#555">1.1.022</text>
+<text x="660.0" y="306" text-anchor="middle" fill="#555">1.1.023</text>
+<polyline fill="none" stroke="#888780" stroke-width="2" points="56.0,124.6 123.1,124.6 190.2,124.6 257.3,124.6 324.4,83.0 391.6,61.2 458.7,61.2 525.8,61.2 592.9,61.2 660.0,61.2"/>
 <circle cx="56.0" cy="124.6" r="3" fill="#888780"/>
-<circle cx="142.3" cy="124.6" r="3" fill="#888780"/>
-<circle cx="228.6" cy="124.6" r="3" fill="#888780"/>
-<circle cx="314.9" cy="124.6" r="3" fill="#888780"/>
-<circle cx="401.1" cy="83.0" r="3" fill="#888780"/>
-<circle cx="487.4" cy="61.2" r="3" fill="#888780"/>
-<circle cx="573.7" cy="61.2" r="3" fill="#888780"/>
+<circle cx="123.1" cy="124.6" r="3" fill="#888780"/>
+<circle cx="190.2" cy="124.6" r="3" fill="#888780"/>
+<circle cx="257.3" cy="124.6" r="3" fill="#888780"/>
+<circle cx="324.4" cy="83.0" r="3" fill="#888780"/>
+<circle cx="391.6" cy="61.2" r="3" fill="#888780"/>
+<circle cx="458.7" cy="61.2" r="3" fill="#888780"/>
+<circle cx="525.8" cy="61.2" r="3" fill="#888780"/>
+<circle cx="592.9" cy="61.2" r="3" fill="#888780"/>
 <circle cx="660.0" cy="61.2" r="3" fill="#888780"/>
-<polyline fill="none" stroke="#378ADD" stroke-width="2" points="56.0,117.1 142.3,117.1 228.6,117.1 314.9,117.1 401.1,77.8 487.4,59.9 573.7,59.9 660.0,59.9"/>
+<polyline fill="none" stroke="#378ADD" stroke-width="2" points="56.0,117.1 123.1,117.1 190.2,117.1 257.3,117.1 324.4,77.8 391.6,59.9 458.7,59.9 525.8,59.9 592.9,59.9 660.0,59.9"/>
 <circle cx="56.0" cy="117.1" r="3" fill="#378ADD"/>
-<circle cx="142.3" cy="117.1" r="3" fill="#378ADD"/>
-<circle cx="228.6" cy="117.1" r="3" fill="#378ADD"/>
-<circle cx="314.9" cy="117.1" r="3" fill="#378ADD"/>
-<circle cx="401.1" cy="77.8" r="3" fill="#378ADD"/>
-<circle cx="487.4" cy="59.9" r="3" fill="#378ADD"/>
-<circle cx="573.7" cy="59.9" r="3" fill="#378ADD"/>
+<circle cx="123.1" cy="117.1" r="3" fill="#378ADD"/>
+<circle cx="190.2" cy="117.1" r="3" fill="#378ADD"/>
+<circle cx="257.3" cy="117.1" r="3" fill="#378ADD"/>
+<circle cx="324.4" cy="77.8" r="3" fill="#378ADD"/>
+<circle cx="391.6" cy="59.9" r="3" fill="#378ADD"/>
+<circle cx="458.7" cy="59.9" r="3" fill="#378ADD"/>
+<circle cx="525.8" cy="59.9" r="3" fill="#378ADD"/>
+<circle cx="592.9" cy="59.9" r="3" fill="#378ADD"/>
 <circle cx="660.0" cy="59.9" r="3" fill="#378ADD"/>
-<polyline fill="none" stroke="#1D9E75" stroke-width="2" points="56.0,113.7 142.3,113.7 228.6,113.7 314.9,113.7 401.1,76.8 487.4,62.5 573.7,62.5 660.0,60.9"/>
+<polyline fill="none" stroke="#1D9E75" stroke-width="2" points="56.0,113.7 123.1,113.7 190.2,113.7 257.3,113.7 324.4,76.8 391.6,62.5 458.7,62.5 525.8,60.9 592.9,60.9 660.0,60.9"/>
 <circle cx="56.0" cy="113.7" r="3" fill="#1D9E75"/>
-<circle cx="142.3" cy="113.7" r="3" fill="#1D9E75"/>
-<circle cx="228.6" cy="113.7" r="3" fill="#1D9E75"/>
-<circle cx="314.9" cy="113.7" r="3" fill="#1D9E75"/>
-<circle cx="401.1" cy="76.8" r="3" fill="#1D9E75"/>
-<circle cx="487.4" cy="62.5" r="3" fill="#1D9E75"/>
-<circle cx="573.7" cy="62.5" r="3" fill="#1D9E75"/>
+<circle cx="123.1" cy="113.7" r="3" fill="#1D9E75"/>
+<circle cx="190.2" cy="113.7" r="3" fill="#1D9E75"/>
+<circle cx="257.3" cy="113.7" r="3" fill="#1D9E75"/>
+<circle cx="324.4" cy="76.8" r="3" fill="#1D9E75"/>
+<circle cx="391.6" cy="62.5" r="3" fill="#1D9E75"/>
+<circle cx="458.7" cy="62.5" r="3" fill="#1D9E75"/>
+<circle cx="525.8" cy="60.9" r="3" fill="#1D9E75"/>
+<circle cx="592.9" cy="60.9" r="3" fill="#1D9E75"/>
 <circle cx="660.0" cy="60.9" r="3" fill="#1D9E75"/>
-<polyline fill="none" stroke="#D85A30" stroke-width="2" points="56.0,92.1 142.3,92.1 228.6,92.1 314.9,92.1 401.1,61.5 487.4,47.2 573.7,47.2 660.0,45.6"/>
+<polyline fill="none" stroke="#D85A30" stroke-width="2" points="56.0,92.1 123.1,92.1 190.2,92.1 257.3,92.1 324.4,61.5 391.6,47.2 458.7,47.2 525.8,45.6 592.9,45.6 660.0,45.6"/>
 <circle cx="56.0" cy="92.1" r="3" fill="#D85A30"/>
-<circle cx="142.3" cy="92.1" r="3" fill="#D85A30"/>
-<circle cx="228.6" cy="92.1" r="3" fill="#D85A30"/>
-<circle cx="314.9" cy="92.1" r="3" fill="#D85A30"/>
-<circle cx="401.1" cy="61.5" r="3" fill="#D85A30"/>
-<circle cx="487.4" cy="47.2" r="3" fill="#D85A30"/>
-<circle cx="573.7" cy="47.2" r="3" fill="#D85A30"/>
+<circle cx="123.1" cy="92.1" r="3" fill="#D85A30"/>
+<circle cx="190.2" cy="92.1" r="3" fill="#D85A30"/>
+<circle cx="257.3" cy="92.1" r="3" fill="#D85A30"/>
+<circle cx="324.4" cy="61.5" r="3" fill="#D85A30"/>
+<circle cx="391.6" cy="47.2" r="3" fill="#D85A30"/>
+<circle cx="458.7" cy="47.2" r="3" fill="#D85A30"/>
+<circle cx="525.8" cy="45.6" r="3" fill="#D85A30"/>
+<circle cx="592.9" cy="45.6" r="3" fill="#D85A30"/>
 <circle cx="660.0" cy="45.6" r="3" fill="#D85A30"/>
 <rect x="56" y="336" width="12" height="12" fill="#888780"/>
 <text x="72" y="346">IA coupée</text>

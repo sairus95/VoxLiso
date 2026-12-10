@@ -1262,6 +1262,46 @@ void main() {
     });
   });
 
+  group('Image figée', () {
+    test('sous-titre resté à l\'écran : dit une seule fois, même après longtemps', () {
+      var now = DateTime(2026, 12, 10, 19);
+      final t = SubtitleTracker(stableFrames: 1)..clock = () => now;
+      expect(t.push('Je ne sais pas quoi faire ce soir.'), 'Je ne sais pas quoi faire ce soir.');
+      for (var i = 0; i < 40; i++) {
+        now = now.add(const Duration(milliseconds: 800));
+        // Lectures un peu différentes d'une image à l'autre, et une image
+        // manquée de temps en temps.
+        final reading = switch (i % 4) {
+          0 => 'Je ne sais pas quoi faire ce soir.',
+          1 => 'Je ne sais pas qvoi faire ce soir',
+          2 => '',
+          // Assez différente pour passer pour un autre sous-titre (similarité
+          // 0,79) : avant, elle était redite.
+          _ => 'Je sais pas quoi faire, ce soir non',
+        };
+        expect(t.push(reading), isNull, reason: 'image $i');
+      }
+    });
+    test('après un vrai blanc, la même réplique est redite', () {
+      var now = DateTime(2026, 12, 10, 19);
+      final t = SubtitleTracker(stableFrames: 1)..clock = () => now;
+      expect(t.push('Allez, on y va !'), 'Allez, on y va !');
+      for (var i = 0; i < 4; i++) {
+        t.push('');
+      }
+      now = now.add(const Duration(seconds: 4));
+      expect(t.push('Allez, on y va !'), 'Allez, on y va !');
+    });
+    test('devenu « texte fixe » : reconnu comme le dernier sous-titre dit', () {
+      final t = SubtitleTracker(stableFrames: 1);
+      expect(t.isLastSaid('Bonjour.'), isFalse);
+      t.push('Je ne sais pas quoi faire ce soir.');
+      expect(t.isLastSaid('Je ne sais pas quoi faire ce soir'), isTrue);
+      expect(t.isLastSaid('quoi faire ce soir'), isTrue);
+      expect(t.isLastSaid('TF1'), isFalse);
+    });
+  });
+
   group('Bips de cadrage', () {
     test('rien dans la zone : pas de bip', () {
       expect(aimBeepHz(0, 1), isNull);
