@@ -998,15 +998,25 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
   }
 
   /// Lignes de la zone assez nettes pour être dites sans 2e lecture.
-  bool _cleanLines(List<TextLine> lines) => ReadingVote.looksClean(
-        _keyed(lines.map((l) => l.text).toList()),
-        _tracker.dictionary?.call(),
-        confidences: [
-          for (final l in lines)
-            for (final e in l.elements)
-              if (e.confidence != null) e.confidence!,
-        ],
-      );
+  ///
+  /// Depuis le 10/12/2026 (« beaucoup de mots sont mal lus et l'application
+  /// écourte », jeu vidéo) : il faut aussi que ML Kit soit très sûr de chaque
+  /// mot (0,85 au moins) ; sinon la lecture renforcée relit la zone agrandie
+  /// (≈ 0,3 s) et les deux lectures votent avant de parler. Sans confiance
+  /// (iPhone), la 2e lecture est toujours faite.
+  bool _cleanLines(List<TextLine> lines) {
+    final conf = [
+      for (final l in lines)
+        for (final e in l.elements)
+          if (e.confidence != null) e.confidence!,
+    ];
+    if (conf.isEmpty || conf.any((c) => c < 0.85)) return false;
+    return ReadingVote.looksClean(
+      _keyed(lines.map((l) => l.text).toList()),
+      _tracker.dictionary?.call(),
+      confidences: conf,
+    );
+  }
 
   void _sayTracked(String toSay) {
     final appearedAt = _tracker.lastAppearedAt;

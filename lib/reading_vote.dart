@@ -258,6 +258,14 @@ class ReadingVote {
             score += context3Weight * context.follows3(before, norm, after);
           }
         }
+        // Fin de mot coupée par la caméra (« ami » / « amis », « parl » /
+        // « parler ») : la forme la plus longue l'emporte à égalité de lectures
+        // (retour du 10/12/2026 : « l'application écourte »).
+        if (norm.length >= 3 &&
+            groups.keys.any((o) =>
+                o.length >= 2 && o.length < norm.length && norm.length - o.length <= 2 && norm.startsWith(o))) {
+          score += 0.3;
+        }
         if (norm == pNorm[k]) score += 0.01; // à égalité : la lecture de référence
         if (score > bestScore) {
           bestScore = score;
