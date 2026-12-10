@@ -62,6 +62,10 @@ class AiStatsScreen extends StatelessWidget {
                 label: const Text('Écouter le résumé'),
               ),
             ),
+          if (stats.status.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(stats.status, style: theme.textTheme.bodySmall),
+          ],
           if (stats.current != null) ...[
             const SizedBox(height: 16),
             Text('Film en cours', style: theme.textTheme.titleSmall),
