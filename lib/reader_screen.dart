@@ -169,6 +169,25 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     _aiTimer = Timer.periodic(const Duration(seconds: 30), (_) => _saveAiStats());
   }
 
+  /// État affiché dans « Évolution de l'IA » (10/12/2026, « l'historique de
+  /// l'apprentissage ne fonctionne pas ») : de quoi voir ce qui coince.
+  String _aiStatus() {
+    final mode = s.screenSource ? 'mode écran' : 'mode caméra';
+    final reading = !_reading
+        ? 'Lecture arrêtée.'
+        : _paused
+            ? 'Lecture en pause ($mode).'
+            : 'Lecture en cours ($mode).';
+    final film = _reading
+        ? (_aiStats.running ? ' Film en cours compté.' : ' Attention : aucun film en cours, rien n\'est compté.')
+        : '';
+    final learn = s.learnWords
+        ? 'Apprentissage activé : ${_learner.wordCount()} mot(s) appris en tout.'
+        : 'Apprentissage désactivé (Réglages, « Apprendre les mots ») : aucun mot n\'est appris.';
+    return 'VoxLiso $kAppVersion. $reading$film $learn '
+        'Depuis l\'ouverture : ${_aiStats.spoken} sous-titre(s) dit(s), ${_aiStats.counted} compté(s) pour l\'IA.';
+  }
+
   /// Enregistre le film en cours sans le terminer.
   void _saveAiStats() {
     if (!_aiStats.running) return;
@@ -2468,6 +2487,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     if (!mounted) return;
     _flushLearn();
     _saveAiStats(); // « Évolution de l'IA » : film en cours à jour
+    _aiStats.status = _aiStatus();
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,

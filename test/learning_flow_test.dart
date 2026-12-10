@@ -133,6 +133,15 @@ void main() {
       expect(back2.current!.subtitles, 3);
     });
 
+    test('diagnostic : sous-titres dits et comptés depuis l\'ouverture', () {
+      final st = AiStats();
+      st.addSubtitle(said: 'Non merci', lang: 'fr', dict: dict); // aucun film
+      st.startSession(DateTime(2026, 12, 10, 20));
+      st.addSubtitle(said: 'Non merci', lang: 'fr', dict: dict);
+      expect(st.spoken, 2);
+      expect(st.counted, 1);
+    });
+
     test('nouvelle lecture : le film interrompu reste compté une seule fois', () {
       final st = film(12)..checkpoint(DateTime(2026, 12, 7, 20, 30));
       final back = AiStats.decode(st.encode());
