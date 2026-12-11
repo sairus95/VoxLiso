@@ -65,6 +65,8 @@ FrameInput? buildInputImage(
   final Uint8List bytes;
   if (image.planes.length == 1) {
     bytes = _packedNv21(image); // déjà en NV21 (lignes éventuellement « rembourrées »)
+  } else if (image.planes.length == 2) {
+    bytes = _twoPlaneNv21(image); // NV21 en deux plans (Y, puis VU) : CameraX
   } else if (image.planes.length >= 3) {
     bytes = _yuv420ToNv21(image); // certains téléphones livrent du YUV_420_888
   } else {
@@ -105,6 +107,28 @@ Uint8List _packedNv21(CameraImage image) {
     out.setRange(o, o + w, plane.bytes, start);
     o += w;
   }
+  return out;
+}
+
+/// NV21 livré en deux plans (Y, puis V/U entrelacés), comme le fait CameraX
+/// (« Caméra haute définition ») : recollés, sans octets de remplissage.
+Uint8List _twoPlaneNv21(CameraImage image) {
+  final w = image.width;
+  final h = image.height;
+  final out = Uint8List(w * h + w * (h ~/ 2));
+  var o = 0;
+  void copy(Plane p, int rows) {
+    for (var row = 0; row < rows; row++) {
+      final start = row * p.bytesPerRow;
+      final n = (start + w <= p.bytes.length) ? w : p.bytes.length - start;
+      if (n <= 0) break;
+      out.setRange(o, o + n, p.bytes, start);
+      o += w;
+    }
+  }
+
+  copy(image.planes[0], h);
+  copy(image.planes[1], h ~/ 2);
   return out;
 }
 
