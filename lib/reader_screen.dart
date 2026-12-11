@@ -2124,6 +2124,8 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
       }
       setState(() {
         _reading = true;
+        _smallTold = false;
+        _lineHeights.clear();
         _paused = false;
       });
       _startAiSession();
@@ -2139,6 +2141,8 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
       WakelockPlus.enable();
       setState(() {
         _reading = true;
+        _smallTold = false;
+        _lineHeights.clear();
         _paused = false;
       });
       _startAiSession();
