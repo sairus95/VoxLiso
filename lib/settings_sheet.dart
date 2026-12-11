@@ -1410,6 +1410,17 @@ class _SettingsSheetState extends State<SettingsSheet> {
           value: s.ignoreStatic,
           onChanged: (v) => setState(() => s.ignoreStatic = v),
         ),
+        if (Platform.isAndroid)
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Caméra haute définition (essai)'),
+            subtitle: const Text(
+                'Images de 1920 × 1080 au lieu de 1280 × 720 : les petits sous-titres (jeux '
+                'vidéo, télé lointaine) sont plus lisibles, mais chaque image prend plus de '
+                'temps à lire. Si plus rien n\'est détecté, désactivez-le.'),
+            value: s.hdCamera,
+            onChanged: (v) => setState(() => s.hdCamera = v),
+          ),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('Seulement les sous-titres'),

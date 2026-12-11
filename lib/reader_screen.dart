@@ -3,6 +3,10 @@ import 'dart:io' show Directory, File, Platform;
 import 'dart:math' as math;
 
 import 'package:camera/camera.dart';
+import 'package:camera_android/camera_android.dart' show AndroidCamera;
+// Module caméra CameraX, livré avec « camera » : pour la caméra haute définition.
+// ignore: depend_on_referenced_packages
+import 'package:camera_android_camerax/camera_android_camerax.dart' show AndroidCameraCameraX;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
@@ -376,6 +380,18 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     if (_initializing || _controller != null || _closed || s.screenSource) return;
     _initializing = true;
     try {
+      // Android : le module caméra habituel limite le flux d'images à
+      // 1280 × 720 ; « Caméra haute définition » (essai) prend CameraX, qui
+      // donne du 1920 × 1080 (retour du 11/12/2026 : « beaucoup de mots sont
+      // mal lus ou loupés », petits sous-titres de jeu vidéo).
+      if (Platform.isAndroid) {
+        if (s.hdCamera) {
+          AndroidCameraCameraX.registerWith();
+        } else {
+          AndroidCamera.registerWith();
+        }
+        _hdCameraOn = s.hdCamera;
+      }
       final cams = await availableCameras();
       if (cams.isEmpty) {
         _setError('Aucune caméra trouvée sur cet appareil.');
@@ -882,6 +898,19 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
             fixed: fixed.contains(l) || ignored.contains(l)),
     ];
     final rawText = lines.map((l) => l.text).join(' / ');
+    // Sous-titres trop petits dans l'image (moins de 18 pixels de haut) :
+    // ML Kit lit mal les lettres ; mieux vaut zoomer ou rapprocher le téléphone.
+    if (lines.isNotEmpty) {
+      final hs = [for (final l in lines) l.boundingBox.height]..sort();
+      _lineHeights.add(hs[hs.length ~/ 2]);
+      if (_lineHeights.length > 8) _lineHeights.removeAt(0);
+    }
+    final smallPx = _smallSubtitles;
+    if (smallPx != null && _reading && !_smallTold) {
+      _smallTold = true;
+      _speech.say('Les sous-titres sont petits : zoomez ou rapprochez le téléphone de l\'écran.',
+          locale: 'fr-FR', voice: _primaryVoice('fr'));
+    }
     setState(() {
       _boxes = boxes;
       _textOutsideOnly = lines.isEmpty && all.isNotEmpty && ignored.isEmpty;
@@ -892,6 +921,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
           '${fixed.isEmpty ? '' : ', ${fixed.length} fixe(s) ignorée(s)'}'
           '${ignored.isEmpty ? '' : ', ${ignored.length} ignorée(s) : ${reasons.join(', ')}'}'
           '${_style.learned ? '\nAspect des sous-titres appris' : ''}'
+          '${smallPx == null ? '' : '\nSous-titres petits (${smallPx.round()} px de haut) : zoomez ou rapprochez le téléphone'}'
           '${_learnedDiag()}'
           '${!_exposureManual && _exposure != 0 ? '\nLuminosité automatique : ${_exposure.toStringAsFixed(1).replaceAll('.', ',')}' : ''}'
           '${_speech.lastDelay == null ? '' : '\nVoix : ${_secs(_speech.lastDelay!)} après l\'apparition du sous-titre (moyenne ${_secs(_speech.averageDelay!)})'}'
@@ -908,6 +938,15 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
       _onLines(lines.map((l) => l.text).toList(), confidence: _confidenceOf(lines), geoms: geoms);
     }
     return (all: all, inZone: lines, fromMirror: fromMirror, geoms: geoms);
+  }
+
+  /// Hauteur médiane des lignes de la zone (pixels) si elle reste sous
+  /// 18 pixels sur au moins 5 images, sinon null.
+  double? get _smallSubtitles {
+    if (_lineHeights.length < 5) return null;
+    final s = [..._lineHeights]..sort();
+    final m = s[s.length ~/ 2];
+    return m < 18 ? m : null;
   }
 
   static SeenGeom _geomOf(TextLine l, double w, double h) => SeenGeom(
@@ -973,6 +1012,14 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
 
   /// Lignes de la zone écartées comme texte fixe sur la dernière image.
   List<String> _lastFixedTexts = const [];
+
+  /// Module caméra utilisé à l'ouverture (CameraX = haute définition).
+  bool _hdCameraOn = false;
+
+  /// Hauteur des lignes de la zone en pixels de l'image analysée (dernières
+  /// images), pour prévenir quand les sous-titres sont trop petits.
+  final List<double> _lineHeights = [];
+  bool _smallTold = false;
 
   static String _secs(Duration d) =>
       '${(d.inMilliseconds / 1000).toStringAsFixed(1).replaceAll('.', ',')} s';
@@ -2130,6 +2177,8 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
       }
       setState(() {
         _reading = true;
+        _smallTold = false;
+        _lineHeights.clear();
         _paused = false;
       });
       _startAiSession();
@@ -2145,6 +2194,8 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
       WakelockPlus.enable();
       setState(() {
         _reading = true;
+        _smallTold = false;
+        _lineHeights.clear();
         _paused = false;
       });
       _startAiSession();
@@ -2546,6 +2597,12 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
       ..azureKey = s.effectiveAzureKey
       ..azureRegion = s.effectiveAzureRegion;
     if (s.photoMode != wasPhoto) await _applyAnalysisMode();
+    // Caméra haute définition activée ou coupée : la caméra est rouverte.
+    if (Platform.isAndroid && !s.screenSource && s.hdCamera != _hdCameraOn) {
+      if (_reading) await _stopReadingAsync();
+      await _releaseCamera();
+      await _initCamera();
+    }
     if (mounted) setState(() {});
   }
 

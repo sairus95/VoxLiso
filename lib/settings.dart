@@ -219,6 +219,11 @@ class AppSettings implements WordSyncStore {
   /// Seulement les sous-titres : menus, panneaux du décor, bandeaux, heure et
   /// adresses web écartés (`SubtitleStyle`, v1.0.93).
   bool get subtitlesOnly => _prefs.getBool('subtitlesOnly') ?? true;
+
+  /// Caméra haute définition (essai, Android) : CameraX en 1920×1080 au lieu
+  /// du module caméra habituel, limité à 1280×720 pour le flux d'images.
+  bool get hdCamera => _prefs.getBool('hdCamera') ?? false;
+  set hdCamera(bool v) => _prefs.setBool('hdCamera', v);
   set subtitlesOnly(bool v) => _prefs.setBool('subtitlesOnly', v);
 
   /// Écran noir pendant la lecture (caméra) : toucher pour le rallumer.
