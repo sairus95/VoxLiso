@@ -1329,6 +1329,16 @@ class _SettingsSheetState extends State<SettingsSheet> {
           value: s.ignoreStatic,
           onChanged: (v) => setState(() => s.ignoreStatic = v),
         ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Niveau à bulle'),
+          subtitle: const Text(
+              "En haut de l'image : quand la bulle est au milieu et verte, le téléphone est "
+              'droit et le cadre suit la télé. Une vibration quand il devient droit ; en mode '
+              'grands boutons, la voix dit « Droit » ou « Penché à gauche ».'),
+          value: s.levelBubble,
+          onChanged: (v) => setState(() => s.levelBubble = v),
+        ),
         if (Platform.isAndroid)
           SwitchListTile(
             contentPadding: EdgeInsets.zero,

@@ -27,6 +27,8 @@ dependencies:
   file_picker: ^13.4.1
   # Dossier des signalements « Mal lu » (images des sous-titres).
   path_provider: ^2.1.5
+  # Niveau à bulle (accéléromètre) pour aligner le cadre et la télé.
+  sensors_plus: ^7.1.1
 
 dev_dependencies:
   flutter_test:

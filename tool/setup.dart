@@ -272,6 +272,8 @@ bool _ios() {
       "La caméra sert à lire les sous-titres affichés sur l'écran que vous visez.");
   addKey('NSMicrophoneUsageDescription',
       "Le micro n'est pas utilisé ; cette mention est exigée par le module caméra.");
+  addKey('NSMotionUsageDescription',
+      "Le niveau à bulle utilise l'inclinaison du téléphone pour aligner le cadre et la télé.");
   if (additions.isNotEmpty) {
     final i = p.lastIndexOf('</dict>');
     p = p.substring(0, i) + additions.toString() + p.substring(i);
