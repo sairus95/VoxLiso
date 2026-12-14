@@ -905,6 +905,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
           '${smallPx == null ? '' : '\nSous-titres petits (${smallPx.round()} px de haut) : zoomez ou rapprochez le téléphone'}'
           '${_learnedDiag()}'
           '${!_exposureManual && _exposure != 0 ? '\nLuminosité automatique : ${_exposure.toStringAsFixed(1).replaceAll('.', ',')}' : ''}'
+          '${_speech.pace.filmCps == null || _speech.pace.voiceCps == null ? '' : '\nRythme : sous-titres ${_speech.pace.filmCps!.round()} car./s, voix ${_speech.pace.voiceCps!.round()} car./s → ×${_speech.pace.factor.toStringAsFixed(2).replaceAll('.', ',')}'}'
           '${_speech.lastDelay == null ? '' : '\nVoix : ${_secs(_speech.lastDelay!)} après l\'apparition du sous-titre (moyenne ${_secs(_speech.averageDelay!)})'}'
           '${_speech.dropped == 0 ? '' : '\n${_speech.dropped} sous-titre(s) non dit(s) : voix trop en retard'}'
           '${_tracker.missed == 0 ? '' : '\n${_tracker.missed} sous-titre(s) vu(s) trop peu de temps, non dit(s)'}'
@@ -2137,6 +2138,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
       setState(() {
         _reading = true;
         _smallTold = false;
+        _speech.pace.reset(); // nouveau film : son rythme est réappris
         _lineHeights.clear();
         _paused = false;
       });
@@ -2154,6 +2156,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
       setState(() {
         _reading = true;
         _smallTold = false;
+        _speech.pace.reset(); // nouveau film : son rythme est réappris
         _lineHeights.clear();
         _paused = false;
       });

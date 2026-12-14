@@ -36,6 +36,9 @@ class SpeechService {
 
   /// Vitesse choisie dans les réglages (1.0 = normale) et vitesse réglée sur le moteur.
   double _baseRate = 1.0;
+
+  /// Poids de la phrase en train d'être dite.
+  int _currentWeight = 0;
   double _appliedRate = -1;
 
   /// Si vrai, un nouveau sous-titre coupe celui en cours de lecture.
@@ -44,6 +47,10 @@ class SpeechService {
   /// Vitesse automatique : accélère un peu quand la voix prend du retard.
   bool autoRate = true;
   final RatePacer _pacer = RatePacer();
+
+  /// Rythme du film et vitesse de la voix (vitesse automatique).
+  final PaceModel pace = PaceModel();
+  double _lastFactor = 1.0;
   DateTime? _idleSince;
 
   /// Accélération en cours (1.0 = aucune), pour l'afficher.
@@ -154,7 +161,9 @@ class SpeechService {
       final behind = _queue.any((e) => e.batch != batch);
       // En chinois, japonais et coréen, un caractère se dit plus lentement : il compte triple.
       final waiting = behind ? _queue.fold<int>(0, (n, e) => n + speechWeight(e.u.text)) : 0;
-      factor = _pacer.next(waiting);
+      // Texte du sous-titre en cours encore à dire (cette phrase comprise).
+      final own = _currentWeight + _queue.where((e) => e.batch == batch).fold<int>(0, (n, e) => n + speechWeight(e.u.text));
+      factor = _pacer.next(waiting, ownChars: own, floor: pace.factor);
     } else {
       _pacer.reset();
     }
@@ -164,6 +173,7 @@ class SpeechService {
     final rate = (_baseRate * effective).clamp(0.2, 2.0).toDouble();
     if ((rate - _appliedRate).abs() > 0.01) await _setRate(rate);
     boost.value = factor;
+    _lastFactor = effective;
   }
 
   /// La voix de [locale] est-elle installée sur le téléphone ?
@@ -188,7 +198,10 @@ class SpeechService {
   void sayAll(List<Utterance> items, {DateTime? appearedAt}) {
     if (items.isEmpty || muted) return;
     final batch = ++_batch;
-    if (appearedAt != null) _appearedAt[batch] = appearedAt;
+    if (appearedAt != null) {
+      _appearedAt[batch] = appearedAt;
+      pace.arrived(items.fold<int>(0, (n, u) => n + speechWeight(u.text)), appearedAt);
+    }
     if (_appearedAt.length > 50) _appearedAt.remove(_appearedAt.keys.first);
     final entries = [for (final u in items) (u: u, batch: batch)];
     if (interrupt) {
@@ -246,6 +259,7 @@ class SpeechService {
         final e = _queue.removeFirst();
         final u = e.u;
         await _apply(u);
+        _currentWeight = speechWeight(u.text);
         await _paceFor(e.batch);
         final appeared = _appearedAt.remove(e.batch);
         if (appeared != null) {
@@ -255,8 +269,11 @@ class SpeechService {
         }
         // Sécurité : ne jamais rester bloqué si la fin de lecture n'est pas signalée.
         final limit = Duration(seconds: 6 + u.text.length ~/ 6);
+        final started = DateTime.now();
         try {
           await _tts.speak(u.text).timeout(limit);
+          // Vitesse réelle de la voix (pas si la phrase a été coupée).
+          if (!interrupt) pace.spoken(_currentWeight, DateTime.now().difference(started), _lastFactor);
         } on TimeoutException {
           await _tts.stop();
         }

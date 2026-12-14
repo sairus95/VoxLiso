@@ -1379,6 +1379,44 @@ void main() {
     });
   });
 
+  group('Phrases longues : la voix suit', () {
+    test('long sous-titre : la voix accélère dès le début', () {
+      final p = RatePacer();
+      expect(p.next(0, ownChars: 40), 1.0); // court : vitesse choisie
+      p.reset();
+      expect(p.next(0, ownChars: 140), 1.3); // +35 % visés, montée de 0,3 au plus
+      expect(p.next(0, ownChars: 140), 1.35);
+    });
+    test('rythme du film appris : vitesse qu\'il faut pour suivre', () {
+      final m = PaceModel();
+      expect(m.factor, 1.0); // rien d'appris
+      final t0 = DateTime(2026, 12, 14, 10);
+      // Sous-titres de 60 caractères toutes les 3 s : 20 caractères par seconde.
+      for (var i = 0; i < 6; i++) {
+        m.arrived(60, t0.add(Duration(seconds: 3 * i)));
+      }
+      expect(m.filmCps, closeTo(20, 0.01));
+      // La voix dit 15 caractères par seconde à la vitesse choisie.
+      m.spoken(60, const Duration(seconds: 4), 1.0);
+      expect(m.voiceCps, closeTo(15, 0.01));
+      expect(m.factor, closeTo(20 / 15 * 1.05, 0.001));
+      // Mesure faite en accéléré : ramenée à la vitesse choisie.
+      final n = PaceModel()..spoken(60, const Duration(seconds: 2), 2.0);
+      expect(n.voiceCps, closeTo(15, 0.01));
+    });
+    test('pause dans le dialogue : pas comptée dans le rythme', () {
+      final m = PaceModel();
+      final t0 = DateTime(2026, 12, 14, 10);
+      m.arrived(60, t0);
+      m.arrived(60, t0.add(const Duration(seconds: 30)));
+      expect(m.filmCps, isNull);
+    });
+    test('le rythme du film sert de vitesse minimale', () {
+      final p = RatePacer();
+      expect(p.next(0, floor: 1.25), 1.25);
+    });
+  });
+
   group('Bips de cadrage', () {
     test('rien dans la zone : pas de bip', () {
       expect(aimBeepHz(0, 1), isNull);
