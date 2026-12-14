@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:sensors_plus/sensors_plus.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import 'ai_stats.dart';
@@ -18,6 +19,7 @@ import 'aim_beep.dart';
 import 'camera_input.dart';
 import 'enhance.dart';
 import 'exposure_guide.dart';
+import 'level.dart';
 import 'history.dart';
 import 'logo.dart';
 import 'plus_screen.dart';
@@ -356,6 +358,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     _autoCheckUpdate();
     await _applyVoice();
     await _initCamera();
+    _startLevel();
   }
 
   /// Vitesse automatique : la voix accélère, on l'affiche (« voix ×1,2 »).
@@ -1015,6 +1018,15 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
 
   /// Module caméra utilisé à l'ouverture (CameraX = haute définition).
   bool _hdCameraOn = false;
+
+  /// Niveau à bulle : roulis du téléphone en degrés (null : à plat).
+  final ValueNotifier<double?> _roll = ValueNotifier<double?>(null);
+  final LevelFilter _levelFilter = LevelFilter();
+  StreamSubscription<AccelerometerEvent>? _accelSub;
+  int? _levelBandNow;
+  DateTime _levelBandSince = DateTime.now();
+  int? _levelSpokenBand;
+  DateTime? _levelSpokenAt;
 
   /// Hauteur des lignes de la zone en pixels de l'image analysée (dernières
   /// images), pour prévenir quand les sous-titres sont trop petits.
@@ -2481,6 +2493,45 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     } catch (_) {}
   }
 
+  /// Niveau à bulle : accéléromètre (≈ 15 mesures par seconde).
+  void _startLevel() {
+    _accelSub ??= accelerometerEventStream(samplingPeriod: const Duration(milliseconds: 66))
+        .listen(_onAccel, onError: (_) {}, cancelOnError: true);
+  }
+
+  void _onAccel(AccelerometerEvent e) {
+    if (!s.levelBubble || s.screenSource || _paused) return;
+    final f = _levelFilter.add(e.x, e.y, e.z);
+    if (isFlat(f.x, f.y, f.z)) {
+      _roll.value = null;
+      _levelBandNow = null;
+      return;
+    }
+    final roll = (rollDegrees(f.x, f.y, _orientation) * 10).round() / 10;
+    if (_roll.value != roll) _roll.value = roll;
+    final band = levelBand(roll);
+    final now = DateTime.now();
+    if (band != _levelBandNow) {
+      // Devient droit : une vibration (on sait sans regarder qu'il faut s'arrêter).
+      if (band == 0 && _levelBandNow != null) HapticFeedback.mediumImpact();
+      _levelBandNow = band;
+      _levelBandSince = now;
+    }
+    // Mode grands boutons, avant la lecture : la voix dit « Droit » ou « Penché
+    // à gauche, 4 degrés » quand l'état reste le même 1,2 s (pas pendant la
+    // lecture, pour ne pas couvrir les sous-titres).
+    if (s.largeMode &&
+        !_reading &&
+        band != 1 &&
+        band != _levelSpokenBand &&
+        now.difference(_levelBandSince) > const Duration(milliseconds: 1200) &&
+        (_levelSpokenAt == null || now.difference(_levelSpokenAt!) > const Duration(milliseconds: 2500))) {
+      _levelSpokenBand = band;
+      _levelSpokenAt = now;
+      _announce(levelText(roll));
+    }
+  }
+
   /// Curseur de luminosité : réglage à la main ; remis au milieu (0), la
   /// caméra repasse en exposition automatique.
   void _onExposureSlider(double v) {
@@ -2608,6 +2659,8 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
 
   @override
   void dispose() {
+    _accelSub?.cancel();
+    _roll.dispose();
     _closed = true;
     WidgetsBinding.instance.removeObserver(this);
     Premium.instance.removeListener(_onPremium);
@@ -3009,6 +3062,19 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
           }),
           onChangeEnd: () {},
         ),
+        if (s.levelBubble)
+          Align(
+            alignment: Alignment.topCenter,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: IgnorePointer(
+                child: ValueListenableBuilder<double?>(
+                  valueListenable: _roll,
+                  builder: (_, roll, _) => LevelBubble(roll: roll),
+                ),
+              ),
+            ),
+          ),
       ]),
     );
   }

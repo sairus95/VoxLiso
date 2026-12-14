@@ -223,6 +223,11 @@ class AppSettings implements WordSyncStore {
   /// Caméra haute définition (essai, Android) : CameraX en 1920×1080 au lieu
   /// du module caméra habituel, limité à 1280×720 pour le flux d'images.
   bool get hdCamera => _prefs.getBool('hdCamera') ?? false;
+
+  /// Niveau à bulle en haut de l'image (caméra), avec vibration quand le
+  /// téléphone est droit (14/12/2026).
+  bool get levelBubble => _prefs.getBool('levelBubble') ?? true;
+  set levelBubble(bool v) => _prefs.setBool('levelBubble', v);
   set hdCamera(bool v) => _prefs.setBool('hdCamera', v);
   set subtitlesOnly(bool v) => _prefs.setBool('subtitlesOnly', v);
 

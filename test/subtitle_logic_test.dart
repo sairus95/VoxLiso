@@ -1,5 +1,8 @@
+import 'dart:math' as math;
+import 'package:flutter/services.dart' show DeviceOrientation;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:voxliso/history.dart';
+import 'package:voxliso/level.dart';
 import 'package:voxliso/exposure_guide.dart';
 import 'package:voxliso/language_detector.dart';
 import 'package:voxliso/aim_beep.dart';
@@ -1344,6 +1347,35 @@ void main() {
           ReadingVote.combine([const OcrReading('Salut mes amis'), const OcrReading('Salut mes ami')],
               dict: dict),
           'Salut mes amis');
+    });
+  });
+
+  group('Niveau à bulle', () {
+    test('téléphone droit : 0°, dans tous les sens', () {
+      expect(rollDegrees(0, 9.8, DeviceOrientation.portraitUp), closeTo(0, 1e-9));
+      expect(rollDegrees(9.8, 0, DeviceOrientation.landscapeLeft), closeTo(0, 1e-9));
+      expect(rollDegrees(-9.8, 0, DeviceOrientation.landscapeRight), closeTo(0, 1e-9));
+    });
+    test('côté droit plus bas : négatif, « penché à droite »', () {
+      // Portrait tourné de 5° dans le sens des aiguilles d'une montre.
+      final a = 5 * 3.141592653589793 / 180;
+      final roll = rollDegrees(-9.8 * math.sin(a), 9.8 * math.cos(a), DeviceOrientation.portraitUp);
+      expect(roll, closeTo(-5, 1e-6));
+      expect(levelText(roll), 'Penché à droite, 5 degrés');
+      expect(levelText(0.6), 'Droit');
+      expect(levelBand(0.8), 0);
+      expect(levelBand(2), 1);
+      expect(levelBand(-6), 2);
+    });
+    test('à plat : pas de niveau', () {
+      expect(isFlat(0.3, 0.5, 9.7), isTrue);
+      expect(isFlat(0.3, 9.5, 2), isFalse);
+    });
+    test('le filtre lisse les secousses', () {
+      final f = LevelFilter();
+      f.add(0, 9.8, 0);
+      final r = f.add(5, 9.8, 0, alpha: 0.2);
+      expect(r.x, closeTo(1, 1e-9));
     });
   });
 
