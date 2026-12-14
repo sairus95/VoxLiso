@@ -1506,6 +1506,15 @@ class _SettingsSheetState extends State<SettingsSheet> {
           icon: const Icon(Icons.crop_free),
           label: const Text('Remettre la zone des sous-titres par défaut'),
         ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Diagnostic détaillé'),
+          subtitle: const Text(
+              "Sous l'image, en plus de la taille des sous-titres : version, taille et vitesse "
+              'des images, lignes trouvées, texte lu… Utile pour signaler un problème.'),
+          value: s.detailedDiag,
+          onChanged: (v) => setState(() => s.detailedDiag = v),
+        ),
         const SizedBox(height: 8),
         Text('VoxLiso version $kAppVersion', style: theme.textTheme.bodySmall),
         Text('Application créée par $kAppAuthor', style: theme.textTheme.bodySmall),
