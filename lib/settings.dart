@@ -228,6 +228,11 @@ class AppSettings implements WordSyncStore {
   /// téléphone est droit (14/12/2026).
   bool get levelBubble => _prefs.getBool('levelBubble') ?? true;
   set levelBubble(bool v) => _prefs.setBool('levelBubble', v);
+
+  /// Diagnostic détaillé sous l'image (version, taille et vitesse des images,
+  /// texte lu…). Désactivé : seulement la taille des sous-titres (14/12/2026).
+  bool get detailedDiag => _prefs.getBool('detailedDiag') ?? false;
+  set detailedDiag(bool v) => _prefs.setBool('detailedDiag', v);
   set hdCamera(bool v) => _prefs.setBool('hdCamera', v);
   set subtitlesOnly(bool v) => _prefs.setBool('subtitlesOnly', v);
 

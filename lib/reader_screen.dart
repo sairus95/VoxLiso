@@ -2427,6 +2427,8 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
   }
 
   Future<void> _setZoom(double z) async {
+    // Le zoom change la taille des sous-titres : on la remesure.
+    if ((z - _zoom).abs() > 0.05) _lineHeights.clear();
     setState(() => _zoom = z);
     try {
       await _controller?.setZoomLevel(z);
@@ -3028,17 +3030,41 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
   /// l'application et non noir). Texte entier ; [capped] (paysage, colonne
   /// fixe) : 120 points de haut au plus, puis il défile. Ignoré par TalkBack et
   /// VoiceOver, qui le reliraient à chaque image analysée.
+  /// Taille des sous-titres dans l'image, et s'il faut zoomer (seule
+  /// information gardée sous l'image depuis le 14/12/2026 : « enlève l'analyse
+  /// de l'écran, version, vitesse de l'image… garde juste la grosseur des
+  /// sous-titres, pour savoir s'il faut zoomer »).
+  String get _sizeStatus {
+    if (_lineHeights.length < 3) {
+      return 'Taille des sous-titres : visez des sous-titres pour la mesurer.';
+    }
+    final h = [..._lineHeights]..sort();
+    final px = h[h.length ~/ 2].round();
+    if (px < 18) return 'Sous-titres trop petits ($px px) : zoomez ou rapprochez le téléphone.';
+    if (px < 24) return 'Sous-titres un peu petits ($px px) : zoomer un peu aiderait.';
+    if (px > 90) return 'Sous-titres très gros ($px px) : dézoomez si des mots sont coupés.';
+    return 'Taille des sous-titres : bonne ($px px), pas besoin de zoomer.';
+  }
+
   Widget _buildDiagPanel({bool capped = false}) {
     final scheme = Theme.of(context).colorScheme;
+    // Écran du téléphone : pas de zoom possible, rien à dire (sauf diagnostic
+    // détaillé demandé dans les réglages).
+    if (s.screenSource && !s.detailedDiag) return const SizedBox.shrink();
+    final size = s.screenSource ? null : _sizeStatus;
     final text = Text(
-      _diag,
+      s.detailedDiag ? (size == null ? _diag : '$size\n$_diag') : size!,
       style: TextStyle(
-        color: scheme.onSurface.withValues(alpha: 0.75),
-        fontSize: 11,
+        color: scheme.onSurface.withValues(alpha: s.detailedDiag ? 0.75 : 0.9),
+        fontSize: s.detailedDiag ? 11 : 13,
         height: 1.3,
       ),
     );
-    return ExcludeSemantics(
+    // La taille est lue par TalkBack ; le diagnostic détaillé, qui change à
+    // chaque image, ne l'est pas.
+    return Semantics(
+      label: size,
+      excludeSemantics: true,
       child: Container(
         width: double.infinity,
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
