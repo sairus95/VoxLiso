@@ -74,6 +74,9 @@ const List<List<String>> _confusions = [
   ['o', 'a'], ['a', 'o'], ['f', 't'], ['t', 'f'], ['i', 'j'], ['j', 'i'],
   // « nême » -> « même » (export de mots appris du 19/12/2026).
   ['n', 'm'], ['m', 'n'],
+  // « œ » lu « ce » : « sceur », « cceur », « ceil » -> « soeur », « coeur »,
+  // « oeil » (2e export du 19/12/2026 ; le dictionnaire remet « œ »).
+  ['ce', 'oe'],
 ];
 
 /// Confusions sûres pour corriger un mot rare du dictionnaire vers un mot

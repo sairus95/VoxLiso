@@ -84,6 +84,10 @@ String _gluedFrench(String text, WordList dict) {
     // Mot qui fait partie d'une élision ou d'un trait d'union (« aujourd'hui »).
     if (m.start > 0 && "'’-".contains(text[m.start - 1])) return w;
     if (m.end < text.length && "'’".contains(text[m.end])) return w;
+    // « Donnieà », « maisonà » : « à » collé à la fin d'un mot (2e export du
+    // 19/12/2026). Pas « déjà », « voilà », « holà » (mots de la langue).
+    final trailing = _trailingA(w, dict);
+    if (trailing != null) return trailing;
     final capital = _isUpper(w[0]) && w != w.toUpperCase();
     if (capital && !_atSentenceStart(text, m.start)) return w;
     final lower = w.toLowerCase();
@@ -131,6 +135,18 @@ String? _gluedA(String w, String lower, WordList dict) {
   }
   final a = _isUpper(w[0]) ? 'À' : 'à';
   return '$a ${w.substring(1)}';
+}
+
+/// « Donnieà » → « Donnie à » : mot inconnu terminé par « à », dont le début
+/// est un mot de la langue ou un nom (majuscule).
+String? _trailingA(String w, WordList dict) {
+  if (w.length < 4 || !w.endsWith('à')) return null;
+  final lower = w.toLowerCase();
+  if (dict.rank.containsKey(lower)) return null;
+  final head = w.substring(0, w.length - 1);
+  final known = (dict.rank[head.toLowerCase()] ?? 1 << 30) < 30000;
+  if (!known && !_isUpper(head[0])) return null;
+  return '$head à';
 }
 
 /// Élision collée simple (« jai », « cest », « lhomme »).
