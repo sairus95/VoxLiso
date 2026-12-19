@@ -7,8 +7,9 @@ import 'spell_fixer.dart';
 
 /// Évolution de l'IA sur le téléphone (01/12/2026) : rien n'est envoyé.
 ///
-/// Pour chaque « film » (une lecture, du bouton « Lire » à « Arrêter », d'au
-/// moins [AiStats.minSubtitles] sous-titres), VoxLiso retient :
+/// Pour chaque **session** (une lecture, du bouton « Lire » à « Arrêter » ;
+/// une lecture relancée moins de [AiStats.resumeGap] après continue la même
+/// session), VoxLiso retient :
 /// - la part de **mots reconnus** parmi les mots dits (mots de la langue ou
 ///   mots appris) : elle monte quand l'IA apprend les noms et répare mieux ;
 /// - les **réparations** de l'IA, par type : erreurs apprises, bouts de
@@ -17,7 +18,12 @@ import 'spell_fixer.dart';
 ///   (contredits par les lectures ou signalés « Mal lu ») : les erreurs de
 ///   l'IA elle-même ;
 /// - les sous-titres signalés « Mal lu ».
-/// Les films sont regroupés par semaine (du lundi au dimanche).
+/// Les sessions sont regroupées par semaine (du lundi au dimanche).
+///
+/// Jusqu'au 19/12/2026, c'était par « film » : une lecture d'au moins 10
+/// sous-titres. Demande de l'utilisateur (19/12, 22 h 18) : « pour
+/// l'évaluation de l'IA, fais par session et non par film » (il joue à des jeux
+/// vidéo ; des parties coupées en petites lectures n'étaient jamais comptées).
 class AiSession {
   AiSession({
     required this.start,
@@ -102,7 +108,7 @@ class AiSession {
 class AiWeek {
   AiWeek(this.monday);
   final DateTime monday;
-  int films = 0, subtitles = 0, words = 0, known = 0, repairs = 0;
+  int sessionCount = 0, subtitles = 0, words = 0, known = 0, repairs = 0;
   int learned = 0, forgotten = 0, misreads = 0;
 
   double get knownPercent => words == 0 ? 0 : 100 * known / words;
@@ -110,7 +116,7 @@ class AiWeek {
   double get misreadPercent => subtitles == 0 ? 0 : 100 * misreads / subtitles;
 
   void add(AiSession s) {
-    films++;
+    sessionCount++;
     subtitles += s.subtitles;
     words += s.words;
     known += s.known;
@@ -124,75 +130,72 @@ class AiWeek {
 class AiStats {
   AiStats();
 
-  /// Films gardés (les plus anciens oubliés d'abord).
+  /// Sessions gardées (les plus anciennes oubliées d'abord).
   static const int maxSessions = 300;
 
-  /// Une lecture plus courte n'est pas comptée comme un film.
-  static const int minSubtitles = 10;
+  /// Une session compte dès son 1er sous-titre dit (avant le 19/12/2026 : un
+  /// « film » demandait 10 sous-titres).
+  static const int minSubtitles = 1;
 
-  /// Film interrompu (application fermée ou arrêtée par le téléphone) repris
-  /// si la lecture reprend dans ce délai (07/12/2026).
+  /// Une lecture relancée dans ce délai continue la session précédente
+  /// (téléphone verrouillé, application quittée : en mode caméra la lecture
+  /// s'arrête) ; aussi le délai pour reprendre une session interrompue par la
+  /// fermeture de l'application (07/12/2026).
   static const Duration resumeGap = Duration(minutes: 15);
 
   final List<AiSession> sessions = [];
   AiSession? _current;
 
-  /// Film en cours au dernier enregistrement d'une lecture précédente : déjà
-  /// dans [sessions] s'il a assez de sous-titres ; repris par [resumeSession].
+  /// Session en cours au dernier enregistrement d'une lecture précédente :
+  /// déjà dans [sessions] ; reprise par [resumeSession] ou [startSession].
   AiSession? _paused;
   int _learnedAtStart = 0, _forgottenAtStart = 0;
 
-  /// Mots appris / oubliés déjà comptés dans le film repris.
+  /// Mots appris / oubliés déjà comptés dans la session reprise.
   int _learnedBefore = 0, _forgottenBefore = 0;
-
-  /// Lecture trop courte pour être un film (moins de [minSubtitles]
-  /// sous-titres), gardée : la lecture suivante, si elle commence dans les
-  /// [resumeGap], la continue (19/12/2026, « aucun film depuis le 14/12 » :
-  /// une partie de jeu coupée en petites lectures n'était jamais comptée).
-  AiSession? _pending;
-
-  /// Lecture courte en attente (affichée dans « Évolution de l'IA »).
-  AiSession? get pending => _pending;
 
   bool get running => _current != null;
 
   /// Depuis l'ouverture de l'application (non enregistré) : sous-titres dits,
-  /// et ceux comptés dans un film. Si le 1er avance sans le 2nd, le film n'a
-  /// pas démarré (diagnostic affiché dans « Évolution de l'IA », 10/12/2026).
+  /// et ceux comptés dans une session. Si le 1er avance sans le 2nd, la
+  /// session n'a pas démarré (diagnostic affiché dans « Évolution de l'IA »).
   int spoken = 0, counted = 0;
 
   /// État de la lecture et de l'apprentissage, écrit par l'écran de lecture.
   String status = '';
 
-  /// Film en cours (affiché en direct dans « Évolution de l'IA »).
+  /// Session en cours (affichée en direct dans « Évolution de l'IA »).
   AiSession? get current => _current;
 
   /// Début d'une lecture ; [learnedTotal] et [forgottenTotal] : compteurs de l'IA.
   ///
-  /// Un film encore ouvert (lecture précédente pas terminée proprement) est
-  /// d'abord terminé et gardé, au lieu d'être remplacé. Une lecture courte
-  /// terminée il y a moins de [resumeGap] est continuée.
+  /// Une session encore ouverte (lecture précédente pas terminée proprement)
+  /// est d'abord gardée telle qu'elle était à son dernier enregistrement. Si
+  /// la dernière session s'est terminée il y a moins de [resumeGap], elle
+  /// continue ; sinon une nouvelle commence.
   void startSession(DateTime now, {int learnedTotal = 0, int forgottenTotal = 0}) {
-    if (_current != null) endSession(now, learnedTotal: learnedTotal, forgottenTotal: forgottenTotal);
+    final open = _current;
+    _current = null;
+    if (open != null) _keep(open);
     _paused = null;
-    final p = _pending;
-    _pending = null;
     _learnedAtStart = learnedTotal;
     _forgottenAtStart = forgottenTotal;
-    final gap = p == null ? null : now.difference(p.end);
-    if (p != null && !gap!.isNegative && gap <= resumeGap) {
-      _current = p;
-      _learnedBefore = p.learned;
-      _forgottenBefore = p.forgotten;
+    final last = sessions.isEmpty ? null : sessions.last;
+    final gap = last == null ? null : now.difference(last.end);
+    if (last != null && !gap!.isNegative && gap <= resumeGap) {
+      sessions.removeLast();
+      _current = last;
+      _learnedBefore = last.learned;
+      _forgottenBefore = last.forgotten;
       return;
     }
     _current = AiSession(start: now);
     _learnedBefore = _forgottenBefore = 0;
   }
 
-  /// Lecture qui continue après la réouverture de l'application : le film
-  /// interrompu continue (s'il date de moins de [resumeGap]), sinon un
-  /// nouveau film commence.
+  /// Lecture qui continue après la réouverture de l'application : la session
+  /// interrompue continue (si elle date de moins de [resumeGap]), sinon une
+  /// nouvelle session commence.
   void resumeSession(DateTime now, {int learnedTotal = 0, int forgottenTotal = 0}) {
     final p = _paused;
     if (_current != null) return;
@@ -202,7 +205,6 @@ class AiStats {
     }
     sessions.remove(p);
     _paused = null;
-    if (identical(_pending, p)) _pending = null;
     _current = p;
     _learnedAtStart = learnedTotal;
     _forgottenAtStart = forgottenTotal;
@@ -210,14 +212,20 @@ class AiStats {
     _forgottenBefore = p.forgotten;
   }
 
-  /// Met à jour le film en cours (fin, mots appris et oubliés) avant de
-  /// l'enregistrer : un film interrompu n'est plus perdu.
+  /// Met à jour la session en cours (fin, mots appris et oubliés) avant de
+  /// l'enregistrer : une session interrompue n'est pas perdue.
   void checkpoint(DateTime now, {int learnedTotal = 0, int forgottenTotal = 0}) {
     final s = _current;
     if (s == null) return;
     s.end = now;
     s.learned = _learnedBefore + math.max(0, learnedTotal - _learnedAtStart);
     s.forgotten = _forgottenBefore + math.max(0, forgottenTotal - _forgottenAtStart);
+  }
+
+  void _keep(AiSession s) {
+    if (s.subtitles < minSubtitles) return;
+    sessions.add(s);
+    if (sessions.length > maxSessions) sessions.removeRange(0, sessions.length - maxSessions);
   }
 
   static final RegExp _word = RegExp(r"[\p{L}'’]+", unicode: true);
@@ -245,19 +253,14 @@ class AiStats {
 
   void markMisread() => _current?.misreads++;
 
-  /// Fin d'une lecture : le film est gardé s'il a au moins [minSubtitles]
-  /// sous-titres ; sinon il attend d'être continué par la lecture suivante.
+  /// Fin d'une lecture : la session est gardée si au moins un sous-titre a
+  /// été dit.
   AiSession? endSession(DateTime now, {int learnedTotal = 0, int forgottenTotal = 0}) {
     checkpoint(now, learnedTotal: learnedTotal, forgottenTotal: forgottenTotal);
     final s = _current;
     _current = null;
-    if (s == null) return null;
-    if (s.subtitles < minSubtitles) {
-      if (s.subtitles > 0) _pending = s;
-      return null;
-    }
-    sessions.add(s);
-    if (sessions.length > maxSessions) sessions.removeRange(0, sessions.length - maxSessions);
+    if (s == null || s.subtitles < minSubtitles) return null;
+    _keep(s);
     return s;
   }
 
@@ -284,24 +287,25 @@ class AiStats {
   static String _pc(double v) => '${v.round()} %';
 
   /// Résumé à lire (à l'écran et à voix haute) : cette semaine, comparée à la
-  /// précédente qui a des films.
+  /// précédente qui a des sessions.
   String summary({DateTime? now}) {
     final ws = weeks(count: 8, now: now);
     final cur = ws.last;
     if (sessions.isEmpty) {
-      return 'Pas encore de film mesuré. Lancez une lecture d\'au moins $minSubtitles sous-titres : '
+      return 'Pas encore de session mesurée. Lancez une lecture : '
           'VoxLiso mesurera les mots reconnus et le travail de l\'IA.';
     }
-    final prev = ws.sublist(0, ws.length - 1).lastWhere((w) => w.films > 0, orElse: () => AiWeek(cur.monday));
-    if (cur.films == 0) {
-      final last = ws.lastWhere((w) => w.films > 0, orElse: () => cur);
-      if (last.films == 0) return 'Pas de film ces 8 dernières semaines.';
-      return 'Pas encore de film cette semaine. Dernière semaine mesurée : ${_pc(last.knownPercent)} '
+    final prev =
+        ws.sublist(0, ws.length - 1).lastWhere((w) => w.sessionCount > 0, orElse: () => AiWeek(cur.monday));
+    if (cur.sessionCount == 0) {
+      final last = ws.lastWhere((w) => w.sessionCount > 0, orElse: () => cur);
+      if (last.sessionCount == 0) return 'Pas de session ces 8 dernières semaines.';
+      return 'Pas encore de session cette semaine. Dernière semaine mesurée : ${_pc(last.knownPercent)} '
           'de mots reconnus, ${last.repairs} réparation(s), ${last.learned} mot(s) appris, '
           '${last.forgotten} oublié(s).';
     }
-    final b = StringBuffer('Cette semaine : ${cur.films} film(s), ${_pc(cur.knownPercent)} de mots reconnus');
-    if (prev.films > 0) {
+    final b = StringBuffer('Cette semaine : ${cur.sessionCount} session(s), ${_pc(cur.knownPercent)} de mots reconnus');
+    if (prev.sessionCount > 0) {
       final d = (cur.knownPercent - prev.knownPercent).round();
       b.write(d == 0
           ? ', comme la semaine précédente'
@@ -318,15 +322,14 @@ class AiStats {
     return b.toString();
   }
 
-  /// Films, et le film en cours (appeler [checkpoint] avant).
+  /// Sessions, et la session en cours (appeler [checkpoint] avant).
   String encode() => jsonEncode({
         'version': 1,
         'sessions': [for (final s in sessions) s.toJson()],
         if (_current != null) 'current': _current!.toJson(),
-        if (_pending != null) 'pending': _pending!.toJson(),
       });
 
-  /// Relit les films ; un texte illisible donne des statistiques vides.
+  /// Relit les sessions ; un texte illisible donne des statistiques vides.
   static AiStats decode(String? text) {
     final st = AiStats();
     if (text == null || text.isEmpty) return st;
@@ -336,23 +339,22 @@ class AiStats {
         final s = AiSession.fromJson(j);
         if (s != null) st.sessions.add(s);
       }
-      // Film en cours quand l'application s'est fermée : compté comme un film
-      // (s'il a assez de sous-titres), ou repris si la lecture continue.
-      st._pending = AiSession.fromJson(data['pending']);
+      // Lecture courte gardée par la v1.1.035 (moins de 10 sous-titres) : une
+      // session comme les autres maintenant.
+      final p = AiSession.fromJson(data['pending']);
+      if (p != null && p.subtitles >= minSubtitles) st.sessions.add(p);
+      // Session en cours quand l'application s'est fermée : gardée, et reprise
+      // si la lecture continue.
       final c = AiSession.fromJson(data['current']);
-      if (c != null) {
+      if (c != null && c.subtitles >= minSubtitles) {
+        st.sessions.add(c);
         st._paused = c;
-        if (c.subtitles >= minSubtitles) {
-          st.sessions.add(c);
-        } else if (c.subtitles > 0) {
-          // Lecture courte interrompue : la suivante pourra la continuer.
-          st._pending = c;
-        }
       }
+      st.sessions.sort((a, b) => a.start.compareTo(b.start));
+      if (st.sessions.length > maxSessions) st.sessions.removeRange(0, st.sessions.length - maxSessions);
     } catch (_) {
       st.sessions.clear();
       st._paused = null;
-      st._pending = null;
     }
     return st;
   }
