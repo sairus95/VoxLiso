@@ -1,6 +1,8 @@
 import 'package:google_mlkit_language_id/google_mlkit_language_id.dart';
 
 import 'languages.dart';
+import 'reading_vote.dart' show ReadingVote;
+import 'spell_fixer.dart' show WordList;
 
 /// Décision de changement de langue à partir des scores de ML Kit.
 /// Séparée de ML Kit pour pouvoir être testée.
@@ -37,9 +39,33 @@ class LanguageDecision {
   static const double strongConfidence = 0.85;
   static const double weakConfidence = 0.40;
 
+  /// Part des mots du sous-titre dans le dictionnaire de la langue actuelle à
+  /// partir de laquelle on ne change pas de langue (19/12/2026, « certains mots
+  /// sont mal lus ») : « Allez, Lucia, on y va » pris pour de l'italien ou du
+  /// portugais était lu avec une voix étrangère.
+  static const double dictGuard = 0.85;
+
+  /// Part des mots de [text] (2 lettres ou plus, 3 mots au moins) qui sont des
+  /// mots courants (rang < 15 000) de [dict] ; les noms des personnages ne
+  /// comptent pas. null sans dictionnaire ou pour un texte trop court.
+  static double? knownShare(String text, WordList? dict, {int maxRank = 15000}) {
+    if (dict == null) return null;
+    var known = 0, total = 0;
+    for (final m in RegExp(r'\p{L}+', unicode: true).allMatches(text)) {
+      final w = m[0]!;
+      if (w.length < 2) continue;
+      final r = dict.rank[w.toLowerCase()];
+      if (r == null && ReadingVote.isLikelyName(w)) continue;
+      total++;
+      if (r != null && r < maxRank) known++;
+    }
+    return total < 3 ? null : known / total;
+  }
+
   /// [scores] : code de langue -> confiance (0..1), tel que renvoyé par ML Kit.
-  /// Renvoie la langue à utiliser pour ce sous-titre.
-  String update(String text, Map<String, double> scores) {
+  /// Renvoie la langue à utiliser pour ce sous-titre. [currentShare] :
+  /// [knownShare] du texte dans le dictionnaire de la langue actuelle.
+  String update(String text, Map<String, double> scores, {double? currentShare}) {
     // Un idéogramme, un kana ou une syllabe coréenne compte pour trois lettres :
     // « 你在做什么 » est aussi parlant qu'une phrase de quinze lettres.
     var letters = 0;
@@ -72,6 +98,14 @@ class LanguageDecision {
     if (best == null || bestScore < weakConfidence) return current;
 
     if (best == current) {
+      _pending = null;
+      _pendingCount = 0;
+      _pendingLetters = 0;
+      return current;
+    }
+    // Sous-titre fait de mots de la langue actuelle : on la garde. Pas pour
+    // l'anglais, dont les mots sont dans tous les dictionnaires de sous-titres.
+    if (currentShare != null && currentShare >= dictGuard && best != 'en') {
       _pending = null;
       _pendingCount = 0;
       _pendingLetters = 0;
@@ -113,12 +147,12 @@ class LanguageDetector {
 
   String get current => decision.current;
 
-  Future<String> detect(String text) async {
+  Future<String> detect(String text, {double? currentShare}) async {
     try {
       final found = await _identifier.identifyPossibleLanguages(text);
       return decision.update(text, {
         for (final l in found) l.languageTag: l.confidence,
-      });
+      }, currentShare: currentShare);
     } catch (_) {
       return decision.current;
     }
