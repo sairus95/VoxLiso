@@ -405,7 +405,7 @@ class WordLearner {
           continue;
         }
         if (ReadingVote.isKnownWord(wrong, dict) || right == null) continue;
-        if (elisionGlueFix(lang, wrong, right, dict)) continue;
+        if (ignoredFix(lang, wrong, right, dict)) continue;
         done.add(wrong);
         final prev = l.fixes.remove(wrong);
         l.fixes[wrong] = (right, prev != null && prev.$1 == right ? prev.$2 + 1 : 1);
@@ -478,7 +478,7 @@ class WordLearner {
       final fix = l.fixes[lower];
       if (fix == null || fix.$2 < fixCount) return word;
       if (dict != null && dict.contains(lower)) return word;
-      if (elisionGlueFix(lang, lower, fix.$1, dict)) return word;
+      if (ignoredFix(lang, lower, fix.$1, dict)) return word;
       final allCaps = word.length > 1 && word == word.toUpperCase();
       final capital = word[0] != word[0].toLowerCase();
       if (capital && !allCaps && fix.$2 < fixCountName && !_atSentenceStart(text, m.start)) {
@@ -502,6 +502,9 @@ class WordLearner {
   static bool elisionGlueFix(String lang, String wrong, String right, WordList? dict) {
     if (!_elisionLangs.contains(lang)) return false;
     final w = wrong.toLowerCase(), r = right.toLowerCase();
+    // « donnieà » → « donnie » : « à » collé à la fin (« Donnie à… »), pas une
+    // erreur du mot (2e export du 19/12/2026).
+    if (w.length == r.length + 1 && w.startsWith(r) && w.endsWith('à')) return true;
     if (w.length > r.length && w.endsWith(r) && r.isNotEmpty) {
       final prefix = w.substring(0, w.length - r.length);
       if (_glueA.hasMatch(prefix)) return true;
@@ -518,6 +521,13 @@ class WordLearner {
     }
     return false;
   }
+
+  /// Erreur apprise à ne pas utiliser : élision perdue ([elisionGlueFix]), ou
+  /// mot lu qui ne peut plus arriver parce que ses lettres sont maintenant
+  /// rendues lisibles avant tout (`foldLookalikes` : « prết », « cộté »
+  /// apprises le 19/12 avant la v1.1.034 restaient dans l'export).
+  static bool ignoredFix(String lang, String wrong, String right, WordList? dict) =>
+      foldLookalikes(wrong) != wrong || elisionGlueFix(lang, wrong, right, dict);
 
   static const Set<String> _elisionLangs = {'fr', 'it', 'ca'};
   static const Set<String> _knownGlued = {'cest', 'jai', 'nest', 'sest', 'quil', 'quon', 'sil', 'daccord'};
@@ -657,7 +667,7 @@ class WordLearner {
         if (fix.$2 >= fixCount &&
             WordPack.validWord(from) &&
             WordPack.validWord(fix.$1) &&
-            !elisionGlueFix(lang, from, fix.$1, _lists[lang])) {
+            !ignoredFix(lang, from, fix.$1, _lists[lang])) {
           p.fixes[from] = fix;
         }
       });
@@ -710,7 +720,7 @@ class WordLearner {
         final (to, n) = fix;
         final current = l.fixes[from];
         if (n < fixCount ||
-            elisionGlueFix(lang, from, to, list) ||
+            ignoredFix(lang, from, to, list) ||
             l.words.containsKey(from) ||
             l.blocked.contains(from) ||
             (list != null && list.contains(from)) ||

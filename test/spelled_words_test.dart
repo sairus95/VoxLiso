@@ -141,6 +141,21 @@ void main() {
     });
   });
 
+  group('2e export du 19/12 (v1.1.035)', () {
+    test('« œ » lu « ce » : « sceur » → « soeur »', () {
+      expect(SpellFixer.fix('Ma sceur est là.', fr, lang: 'fr'), 'Ma soeur est là.');
+    });
+    test('« à » collé à la fin d\'un mot ou d\'un nom', () {
+      expect(restoreApostrophes('Merci Donnieà demain.', lang: 'fr', dict: fr), 'Merci Donnie à demain.');
+      expect(restoreApostrophes('Il est déjà là.', lang: 'fr', dict: fr), 'Il est déjà là.');
+    });
+    test('erreurs apprises périmées ou qui collaient « à » : ignorées', () {
+      expect(WordLearner.ignoredFix('fr', 'prết', 'prêt', null), isTrue);
+      expect(WordLearner.ignoredFix('fr', 'donnieà', 'donnie', null), isTrue);
+      expect(WordLearner.ignoredFix('fr', 'blen', 'bien', fr), isFalse);
+    });
+  });
+
   group('Langue : un sous-titre en mots de la langue la garde', () {
     test('mots français : pas pris pour de l\'italien', () {
       final share = LanguageDecision.knownShare('Allez, Lucia, on y va maintenant.', fr);
