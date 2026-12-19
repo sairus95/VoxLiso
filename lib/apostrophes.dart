@@ -137,7 +137,9 @@ final RegExp _gluedElision = RegExp(
 final RegExp _word = RegExp(r'\p{L}+', unicode: true);
 
 /// « I m », « don t », « it s », « you re », « I ve », « we ll », « he d ».
-final RegExp _englishSuffix = RegExp(r"(?<![\p{L}'’])(\p{L}+)\s(m|t|s|re|ve|ll|d)(?![\p{L}'’])", unicode: true);
+/// Pas le début d'un mot mal lu (« It d0esn't » : « d » suivi d'un chiffre).
+final RegExp _englishSuffix =
+    RegExp(r"(?<![\p{L}\p{N}'’|])(\p{L}+)\s(m|t|s|re|ve|ll|d)(?![\p{L}\p{N}'’|])", unicode: true);
 
 const Set<String> _englishNt = {
   'don', 'can', 'won', 'isn', 'aren', 'didn', 'doesn', 'wasn', 'weren', 'couldn',

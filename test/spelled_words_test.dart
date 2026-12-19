@@ -48,6 +48,8 @@ void main() {
           "I'm sure you're right, don't worry.");
       expect(restoreApostrophes('Dont go, Im here.', lang: 'en', dict: en), "Don't go, I'm here.");
       expect(restoreApostrophes('Its well known.', lang: 'en', dict: en), 'Its well known.');
+      // Banc d'essai : « It d0esn't » n'est pas « It'd » + « 0esn't ».
+      expect(restoreApostrophes("It d0esn't matter.", lang: 'en', dict: en), "It d0esn't matter.");
     });
     test('fait partie de la réparation de la ponctuation', () {
       expect(fixPunctuation('Je crois que j ai raison.', lang: 'fr', dict: fr), "Je crois que j'ai raison.");
