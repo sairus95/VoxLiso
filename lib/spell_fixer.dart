@@ -4,6 +4,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/services.dart' show rootBundle;
 
+import 'apostrophes.dart';
 import 'reading_vote.dart' show WordContext;
 import 'text_tools.dart';
 
@@ -140,9 +141,15 @@ class SpellFixer {
   /// Avec [context] (suites de mots de la langue), quand plusieurs mots
   /// conviennent, celui qui s'enchaîne avec ses voisins est préféré au plus
   /// courant (« je ne sais pss » -> « pas » plutôt que « pis »).
+  ///
+  /// [substitutions] : une lettre lue pour une autre, hors des confusions
+  /// typiques (« bonjoir » -> « bonjour ») ; pas pour juger un mot à apprendre
+  /// (un nom, « lucia », ressemble souvent à un mot courant).
   static String fix(String text, WordList list,
-      {int maxRank = 30000, String lang = '', WordContext? context}) {
+      {int maxRank = 30000, String lang = '', WordContext? context, bool substitutions = true}) {
     if (lang == 'fr') text = text.replaceAllMapped(_silFr, (m) => "${m[1]}'il ");
+    final before0 = text;
+    text = _joinSpacedLetters(text, list, lang);
     text = _rejoin(text, list, maxRank, context);
     final out = StringBuffer();
     final matches = _token.allMatches(text).toList();
@@ -166,7 +173,8 @@ class SpellFixer {
           before2: before2,
           before: before,
           after: after,
-          lang: lang);
+          lang: lang,
+          substitutions: substitutions);
       out.write(fixed);
       final n = _norm(fixed);
       before2 = n.isEmpty ? null : before;
@@ -174,8 +182,94 @@ class SpellFixer {
       last = m.end;
     }
     out.write(text.substring(last));
-    return out.toString();
+    final result = out.toString();
+    // Mots recollés ou recoupés ci-dessus (« c e s t » → « cest ») : élision
+    // remise (« c'est »), comme pour le texte lu (`fixPunctuation`).
+    return result == before0 ? result : restoreApostrophes(result, lang: lang, dict: list);
   }
+
+  /// Lettres d'un mot qui se suffisent à elles-mêmes, par langue (« à », « y »).
+  static const Map<String, Set<String>> singleLetterWords = {
+    'fr': {'a', 'à', 'y', 'ô'},
+    'en': {'a', 'i'},
+    'es': {'a', 'y', 'o', 'e', 'u'},
+    'it': {'a', 'e', 'è', 'o', 'i'},
+    'pt': {'a', 'e', 'o', 'é', 'à'},
+    'ca': {'a', 'i', 'o', 'e'},
+    'ro': {'a', 'o', 'e', 'i', 'ă'},
+    'de': <String>{},
+  };
+
+  /// Langues où un mot collé peut être coupé en 3 mots ou plus (pas les
+  /// langues qui forment des mots composés : allemand, néerlandais, nordiques…).
+  static const Set<String> _multiSplitLangs = {'fr', 'en', 'es', 'it', 'pt', 'ca', 'ro'};
+
+  static final RegExp _spacedRun =
+      RegExp(r'(?<![\p{L}\p{N}])\p{L}(?: \p{L}){2,}(?![\p{L}\p{N}.])', unicode: true);
+  static final RegExp _lowerLetter = RegExp(r'\p{Ll}', unicode: true);
+
+  /// Police aux lettres espacées (19/12/2026, mots « épelés ») : « J e n e
+  /// s a i s p a s » est lu lettre par lettre, et la voix épelait. Suite de
+  /// 3 lettres seules ou plus (au moins une minuscule, pas seulement des mots
+  /// d'une lettre comme « y a à ») recollée et recoupée en mots de la langue ;
+  /// laissée telle quelle si aucun découpage ne convient.
+  static String _joinSpacedLetters(String text, WordList list, String lang) {
+    final singles = singleLetterWords[lang] ?? const <String>{};
+    return text.replaceAllMapped(_spacedRun, (m) {
+      final run = m[0]!;
+      if (!_lowerLetter.hasMatch(run)) return run; // sigle : « F B I »
+      final letters = run.split(' ');
+      if (letters.every((l) => singles.contains(l.toLowerCase()))) return run;
+      final joined = letters.join();
+      final words = segment(joined.toLowerCase(), list, singles: singles, maxWords: 12);
+      if (words == null) return run;
+      final first = joined.substring(0, 1);
+      final out = words.join(' ');
+      return first != first.toLowerCase() ? out[0].toUpperCase() + out.substring(1) : out;
+    });
+  }
+
+  /// Meilleur découpage de [lower] en mots du dictionnaire (rang < [maxRank]),
+  /// de 2 lettres ou plus sauf [singles], chacun avec une voyelle (« ll »,
+  /// « nt » sont dans les listes de sous-titres, pas des mots à dire) ; null
+  /// s'il n'y en a pas. Préfère peu de mots, et des mots courants.
+  static List<String>? segment(String lower, WordList list,
+      {int maxRank = 20000, Set<String> singles = const {}, int maxWords = 6}) {
+    final n = lower.length;
+    if (n == 0 || n > 80) return null;
+    final cost = List<double>.filled(n + 1, double.infinity);
+    final from = List<int>.filled(n + 1, -1);
+    final word = List<String?>.filled(n + 1, null);
+    final count = List<int>.filled(n + 1, 0);
+    cost[0] = 0;
+    for (var i = 0; i < n; i++) {
+      if (cost[i] == double.infinity || count[i] >= maxWords) continue;
+      for (var j = i + 1; j <= math.min(n, i + 24); j++) {
+        final part = lower.substring(i, j);
+        if (part.length == 1 && !singles.contains(part)) continue;
+        if (!_segmentVowel.hasMatch(part)) continue;
+        final w = list.rank.containsKey(part) ? part : list.byNorm[_strip(part)];
+        if (w == null) continue;
+        final r = list.rank[w]!;
+        if (r >= maxRank) continue;
+        final c = cost[i] + math.log(r + 20) + 2.5;
+        if (c < cost[j]) {
+          cost[j] = c;
+          from[j] = i;
+          word[j] = w;
+          count[j] = count[i] + 1;
+        }
+      }
+    }
+    if (cost[n] == double.infinity) return null;
+    final out = <String>[];
+    for (var j = n; j > 0; j = from[j]) {
+      out.add(word[j]!);
+    }
+    return out.reversed.toList();
+  }
+
+  static final RegExp _segmentVowel = RegExp('[aeiouyàâäáãåéèêëíìîïóòôöõúùûüýÿœæăø]');
 
   static final RegExp _sentenceBreak = RegExp(r'[.!?…]');
 
@@ -254,7 +348,8 @@ class SpellFixer {
       String? before2,
       String? before,
       String? after,
-      String lang = ''}) {
+      String lang = '',
+      bool substitutions = true}) {
     if (!_hasLetter.hasMatch(word)) return word; // nombre
     final lower = word.toLowerCase();
     // Chiffre, « | » ou majuscule au milieu des minuscules (« weiB »,
@@ -366,6 +461,22 @@ class SpellFixer {
         i = lower.indexOf(from, i + 1);
       }
     }
+    // 2 bis. Plusieurs chiffres ou « | » à la place de lettres, ou un chiffre et
+    //    une autre confusion (« c0rnrnent », « s1l v0us ») : chaque signe
+    //    remplacé par la lettre qu'il imite, puis une confusion de plus.
+    //    Pas les nombres écrits (« 1er », « 2e », « 10h », « 4K »).
+    if (best == null && ocrNoise && !_numberLike.hasMatch(word)) {
+      for (final v in _denoised(word)) {
+        consider(v);
+        for (final rule in _confusions) {
+          var i = v.indexOf(rule[0]);
+          while (i >= 0) {
+            consider(v.substring(0, i) + rule[1] + v.substring(i + rule[0].length));
+            i = v.indexOf(rule[0], i + 1);
+          }
+        }
+      }
+    }
     // 3. Une lettre perdue ou en trop (« plaí » -> « plaît ») : mots de 4 lettres
     //    ou plus, et seulement vers un mot courant (rang < 10 000).
     if (best == null && lower.length >= 4 && !germanNoun) {
@@ -378,6 +489,18 @@ class SpellFixer {
       for (var i = 0; i <= s.length; i++) {
         for (final ch in _alphabet.split('')) {
           consider(s.substring(0, i) + ch + s.substring(i));
+        }
+      }
+      // Une lettre lue pour une autre, hors des confusions typiques
+      // (« bonjoir » -> « bonjour », « maisom » -> « maison », 19/12/2026) :
+      // mots de 5 lettres ou plus, vers un mot courant (rang < 8 000).
+      if (best == null && substitutions && s.length >= 5 && (!capitalized || allCaps)) {
+        bestRank = math.min(maxRank, 8000);
+        for (var i = 0; i < s.length; i++) {
+          for (final ch in _alphabet.split('')) {
+            if (ch == s[i]) continue;
+            consider(s.substring(0, i) + ch + s.substring(i + 1));
+          }
         }
       }
       if (best == null) bestRank = saved;
@@ -397,12 +520,55 @@ class SpellFixer {
             (context == null && parts.every((p) => list.rank[p]! < 300));
         if (ok) best = split;
       }
+      // Plus de deux mots collés (« jenesaispas » -> « je ne sais pas ») :
+      // mots de 8 lettres ou plus, en mots courants (rang < 5 000 : un long
+      // mot abîmé, « malheureusment », ne devient pas « malheur eus ment ») ;
+      // un mot à majuscule seulement en mots très courants (rang < 1 000).
+      if (best == null && lower.length >= 8 && _multiSplitLangs.contains(lang)) {
+        final name = capitalized && !allCaps && !ocrNoise;
+        final words = segment(lower, list,
+            maxRank: name ? 1000 : math.min(maxRank, 5000),
+            singles: singleLetterWords[lang] ?? const {},
+            maxWords: 6);
+        if (words != null && words.length >= 3) best = words.join(' ');
+      }
     }
     final found = best;
     if (found == null || found == lower) return word;
     if (allCaps) return found.toUpperCase();
     if (capitalized) return found[0].toUpperCase() + found.substring(1);
     return found;
+  }
+
+  /// Nombres écrits avec des lettres : « 1er », « 2e », « 3ème », « 10h30 »,
+  /// « 4K », « 5km », « 20ans ».
+  static final RegExp _numberLike = RegExp(
+      r'^\d+(?:er|re|e|è|ème|eme|nd|nde|nds|ndes|st|rd|th|h|h\d+|min|mn|s|km|kg|cm|mm|m|g|l|ml|cl|k|x|p|d|ans?)$',
+      caseSensitive: false);
+
+  /// Lettres que les chiffres et « | » imitent.
+  static const Map<String, List<String>> _noiseLetters = {
+    '0': ['o'], '1': ['l', 'i'], '|': ['l', 'i'], '5': ['s'], '8': ['b'],
+    '3': ['e'], '4': ['a'], '6': ['b', 'g'], '7': ['t'], '9': ['g'], '2': ['z'],
+  };
+
+  /// [word] avec ses chiffres et « | » (et un « I » au milieu des minuscules)
+  /// remplacés par les lettres qu'ils imitent : 16 variantes au plus.
+  static List<String> _denoised(String word) {
+    var variants = <String>[''];
+    var noisy = 0;
+    for (var i = 0; i < word.length; i++) {
+      final c = word[i];
+      var options = _noiseLetters[c];
+      if (options == null && c == 'I' && i > 0 && word[i - 1] != word[i - 1].toUpperCase()) options = const ['l'];
+      if (options != null && noisy < 4) {
+        noisy++;
+        variants = [for (final v in variants) for (final o in options) v + o];
+      } else {
+        variants = [for (final v in variants) v + c.toLowerCase()];
+      }
+    }
+    return variants;
   }
 
   /// Meilleure coupure de [lower] en deux mots du dictionnaire, ou null.

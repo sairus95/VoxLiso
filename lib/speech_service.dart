@@ -108,7 +108,17 @@ class SpeechService {
     }
     await _tts.setVolume(1.0);
     await _tts.setPitch(1.0);
+    // Vrai début de la parole : sert à mesurer la vitesse de la voix sans le
+    // temps de démarrage du moteur (v1.1.031).
+    _tts.setStartHandler(() => _voiceStartedAt = DateTime.now());
   }
+
+  DateTime? _voiceStartedAt;
+
+  /// Retard au-delà duquel la voix suit le rythme du film (v1.1.031) : tant
+  /// qu'elle commence chaque sous-titre moins d'1,5 s après son apparition,
+  /// elle garde la vitesse choisie.
+  static const Duration lateAfter = Duration(milliseconds: 1500);
 
   /// Change de moteur de synthèse vocale (Android : Google, Samsung…).
   /// La langue, la vitesse et la voix sont à régler de nouveau ensuite.
@@ -163,7 +173,11 @@ class SpeechService {
       final waiting = behind ? _queue.fold<int>(0, (n, e) => n + speechWeight(e.u.text)) : 0;
       // Texte du sous-titre en cours encore à dire (cette phrase comprise).
       final own = _currentWeight + _queue.where((e) => e.batch == batch).fold<int>(0, (n, e) => n + speechWeight(e.u.text));
-      factor = _pacer.next(waiting, ownChars: own, floor: pace.factor);
+      // Rythme du film seulement si la voix est vraiment en retard sur l'image
+      // (v1.1.031 : avant, appliqué tout le temps, la voix allait trop vite).
+      final appeared = _appearedAt[batch];
+      final late = appeared != null && DateTime.now().difference(appeared) > lateAfter;
+      factor = _pacer.next(waiting, ownChars: own, floor: late ? pace.factor : 1.0);
     } else {
       _pacer.reset();
     }
@@ -269,11 +283,14 @@ class SpeechService {
         }
         // Sécurité : ne jamais rester bloqué si la fin de lecture n'est pas signalée.
         final limit = Duration(seconds: 6 + u.text.length ~/ 6);
-        final started = DateTime.now();
+        final called = DateTime.now();
+        _voiceStartedAt = null;
         try {
           await _tts.speak(u.text).timeout(limit);
-          // Vitesse réelle de la voix (pas si la phrase a été coupée).
-          if (!interrupt) pace.spoken(_currentWeight, DateTime.now().difference(started), _lastFactor);
+          // Vitesse réelle de la voix (pas si la phrase a été coupée), depuis le
+          // vrai début de la parole si le moteur le signale.
+          final from = _voiceStartedAt ?? called;
+          if (!interrupt) pace.spoken(_currentWeight, DateTime.now().difference(from), _lastFactor);
         } on TimeoutException {
           await _tts.stop();
         }

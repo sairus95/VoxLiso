@@ -31,6 +31,49 @@ String fixPipes(String line) {
       .replaceAll(_pipeInWord, 'l');
 }
 
+/// Ligatures que la reconnaissance de texte renvoie parfois (« ﬁ » dans
+/// « ﬁni ») : la voix les épelait ou les sautait.
+const Map<String, String> _ligatures = {
+  'ﬀ': 'ff', 'ﬁ': 'fi', 'ﬂ': 'fl', 'ﬃ': 'ffi', 'ﬄ': 'ffl', 'ﬅ': 'st', 'ﬆ': 'st', 'Ĳ': 'IJ', 'ĳ': 'ij',
+};
+
+/// Lettres cyrilliques et grecques qui ressemblent à des lettres latines
+/// (« Сomment » avec un С cyrillique) : remplacées dans un mot qui a aussi des
+/// lettres latines, sinon la voix française ne sait pas le lire.
+const Map<String, String> _lookalikes = {
+  'А': 'A', 'В': 'B', 'Е': 'E', 'К': 'K', 'М': 'M', 'Н': 'H', 'О': 'O', 'Р': 'P', 'С': 'C',
+  'Т': 'T', 'Х': 'X', 'а': 'a', 'е': 'e', 'о': 'o', 'р': 'p', 'с': 'c', 'у': 'y', 'х': 'x',
+  'і': 'i', 'ј': 'j', 'ѕ': 's', 'Α': 'A', 'Β': 'B', 'Ε': 'E', 'Ζ': 'Z', 'Η': 'H', 'Ι': 'I',
+  'Κ': 'K', 'Μ': 'M', 'Ν': 'N', 'Ο': 'O', 'Ρ': 'P', 'Τ': 'T', 'Υ': 'Y', 'Χ': 'X', 'ο': 'o',
+};
+final RegExp _ligatureRe = RegExp('[${_ligatures.keys.join()}]');
+final RegExp _mixedScriptWord = RegExp(r'[\p{L}]+', unicode: true);
+final RegExp _latinLetter = RegExp(r'[A-Za-zÀ-ɏ]');
+final RegExp _lookalikeRe = RegExp('[${_lookalikes.keys.join()}]');
+
+/// Caractères « déguisés » rendus lisibles pour la voix et le dictionnaire
+/// (19/12/2026, « certains mots sont mal lus ou épelés ») : lettres et
+/// chiffres pleine largeur (« ｏｕｉ », renvoyés par les moteurs chinois et
+/// japonais) → latin ordinaire ; ligatures (« ﬁ ») ; lettres cyrilliques ou
+/// grecques glissées dans un mot latin. La ponctuation pleine largeur
+/// (« ， », « ？ », « － ») est gardée.
+String foldLookalikes(String line) {
+  var t = line;
+  if (t.runes.any((r) => (r >= 0xFF10 && r <= 0xFF19) || (r >= 0xFF21 && r <= 0xFF3A) || (r >= 0xFF41 && r <= 0xFF5A))) {
+    t = String.fromCharCodes(t.runes.map((r) =>
+        (r >= 0xFF10 && r <= 0xFF19) || (r >= 0xFF21 && r <= 0xFF3A) || (r >= 0xFF41 && r <= 0xFF5A) ? r - 0xFEE0 : r));
+  }
+  if (_ligatureRe.hasMatch(t)) t = t.replaceAllMapped(_ligatureRe, (m) => _ligatures[m[0]]!);
+  if (_lookalikeRe.hasMatch(t)) {
+    t = t.replaceAllMapped(_mixedScriptWord, (m) {
+      final w = m[0]!;
+      if (!_lookalikeRe.hasMatch(w) || !_latinLetter.hasMatch(w)) return w;
+      return w.replaceAllMapped(_lookalikeRe, (c) => _lookalikes[c[0]]!);
+    });
+  }
+  return t;
+}
+
 /// La ligne commence par un tiret de dialogue (aussi « ~ », « _ », « • »,
 /// ou « . » suivi d'une majuscule, tirets mal lus).
 bool startsWithDash(String line) {
@@ -68,7 +111,7 @@ List<String> subtitleParts(List<String> lines, {bool removeSoundTags = true}) {
     // Tiret repéré avant de retirer les symboles parasites (« ~ », « _ »).
     final dash = startsWithDash(line);
     if (dash) line = line.replaceFirst(_dialogueDash, '').replaceFirst(_dotDash, '');
-    line = fixPipes(line).replaceAll(_junkChars, ' ').replaceAll(_spaces, ' ').trim();
+    line = fixPipes(foldLookalikes(line)).replaceAll(_junkChars, ' ').replaceAll(_spaces, ' ').trim();
     if (line.isEmpty || !_looksLikeText(line)) continue;
 
     if (dash && buffer.isNotEmpty) {

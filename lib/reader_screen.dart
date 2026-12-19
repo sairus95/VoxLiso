@@ -1417,7 +1417,10 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     final changes = <String>[];
     final applied = <(String, String)>[];
     final before = _langDetector.current;
-    final lang = s.autoLang ? await _langDetector.detect(fullText) : s.lang;
+    final lang = s.autoLang
+        ? await _langDetector.detect(fullText,
+            currentShare: LanguageDecision.knownShare(fullText, _spell.loaded(before)))
+        : s.lang;
     if (_closed || !_reading) return;
     final list = SpellFixer.languages.contains(lang) ? await _spell.load(lang) : null;
     // Ponctuation mal lue réparée (« Viensl » → « Viens! », « iQué » → « ¿Qué »,

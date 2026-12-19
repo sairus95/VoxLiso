@@ -1,3 +1,4 @@
+import 'apostrophes.dart';
 import 'reading_vote.dart' show ReadingVote;
 import 'spell_fixer.dart' show WordList;
 
@@ -26,6 +27,9 @@ String fixPunctuation(String text, {String lang = '', WordList? dict}) {
   } else if (lang == 'en') {
     t = t.replaceAllMapped(_englishContraction, (m) => m[1]!);
   }
+  // 2 bis. Apostrophe perdue (19/12/2026, mots « épelés ») : « j ai », « jai »,
+  //    « c est », « don t », « dont » → « j'ai », « c'est », « don't ».
+  t = restoreApostrophes(t, lang: lang, dict: dict);
 
   // 3. Fin de mot mal lue, avec le dictionnaire : « Viensl » / « Viens1 » → « Viens! »,
   //    « Pourquoi7 » → « Pourquoi? » (et « Pourquoi 7 » en français).

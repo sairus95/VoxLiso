@@ -17,12 +17,20 @@
 ///   (« Je pense que – ») transformé en suspension ; signe sans mot devant
 ///   (« , et puis ») retiré. La ponctuation mal lue par l'OCR est réparée
 ///   avant, par `fixPunctuation` (`lib/punctuation.dart`).
+/// - Ce que la voix épelait encore (19/12/2026, « certains mots sont mal lus
+///   ou épelés ») : chiffre au milieu d'un mot (« s0n », « l1re » → « son »,
+///   « lire ») ; petit mot sans voyelle qui n'est ni une abréviation ni une
+///   onomatopée (« rn », « lnt » : bruit de lecture) retiré ; même consonne
+///   répétée (« Pfffff », « Grrrr » → « Pff », « Grr »).
 String speakableText(String text, {String lang = ''}) {
   final original = text.replaceAll(_spaces, ' ').trim();
   if (original.isEmpty) return original;
   var t = original;
 
   t = _removeSpeakerLabel(t);
+  t = t.replaceAllMapped(_wordWithDigits, (m) => _undigit(m[0]!, lang));
+  t = t.replaceAllMapped(_consonantRun, (m) => m[1]! + m[1]!);
+  if (_vowelLangs.contains(lang)) t = _dropNoiseWords(t);
   // Lettres espacées (« N O N ») : un seul mot, sinon chaque lettre est dite.
   t = t.replaceAllMapped(_spacedLetters, (m) => m[0]!.replaceAll(' ', ''));
   if (isAllCaps(t)) {
@@ -92,6 +100,57 @@ String _calmWord(String w, String lang) {
   return w.substring(0, 1) + lowered;
 }
 
+/// « s0n » → « son », « l1re » → « lire », « C0mment » → « Comment » ;
+/// français : « 1l », « 1ls » → « Il », « Ils ». Gardés : « 1er », « 2e »,
+/// « 10h30 », « x2 », « mp3 », « 4x4 », « MI6 », « R2D2 » (chiffre au bord du
+/// mot, ou pas de minuscule).
+String _undigit(String w, String lang) {
+  if (!_digit.hasMatch(w)) return w;
+  if (lang == 'fr') {
+    final il = _frenchIl.firstMatch(w);
+    if (il != null) return 'Il${il[1]}';
+  }
+  if (!_lower.hasMatch(w)) return w;
+  final out = StringBuffer();
+  for (var i = 0; i < w.length; i++) {
+    final c = w[i];
+    if (!_digit.hasMatch(c)) {
+      out.write(c);
+      continue;
+    }
+    // Chiffre au bord du mot ou à côté d'un autre chiffre : un vrai nombre.
+    if (i == 0 || i == w.length - 1) return w;
+    final prev = w[i - 1], next = w[i + 1];
+    if (!_letter.hasMatch(prev) || !_letter.hasMatch(next)) return w;
+    final letter = c == '1'
+        ? (_vowel.hasMatch(prev) || _vowel.hasMatch(next) ? 'l' : 'i')
+        : _digitLetters[c];
+    if (letter == null) return w;
+    out.write(_upperInside.hasMatch(prev) && _upperInside.hasMatch(next) ? letter.toUpperCase() : letter);
+  }
+  return out.toString();
+}
+
+/// Petits mots sans voyelle que les moteurs épellent : « rn », « lnt », « tll »
+/// (morceaux mal lus). Abréviations et onomatopées gardées (« Mme », « Hmm »).
+/// Seulement s'il reste d'autres mots.
+String _dropNoiseWords(String t) {
+  final words = _word.allMatches(t).toList();
+  if (words.length < 2) return t;
+  var real = 0;
+  for (final m in words) {
+    if (_vowel.hasMatch(m[0]!)) real++;
+  }
+  if (real == 0) return t;
+  return t.replaceAllMapped(_noiseWord, (m) {
+    final w = m[1]!;
+    if (_vowel.hasMatch(w) || _keepNoVowel.contains(w.toLowerCase())) return m[0]!;
+    // « TV », « HP », « SMS » : sigles en majuscules, lus lettre par lettre exprès.
+    if (w.length > 1 && w == w.toUpperCase()) return m[0]!;
+    return '';
+  });
+}
+
 String _removeSpeakerLabel(String t) {
   final m = _speakerLabel.firstMatch(t);
   if (m == null) return t;
@@ -125,7 +184,32 @@ const Set<String> _notNames = {
   'JA', 'NO', 'SÍ', 'NÃO', 'SIM', 'PS', 'INFO', 'FLASH', 'BREAKING',
 };
 
+/// Langues où un mot sans voyelle est presque toujours une erreur de lecture
+/// (pas le tchèque, le croate, le polonais : « vlk », « prst », « w »).
+const Set<String> _vowelLangs = {'fr', 'en', 'es', 'it', 'pt'};
+
+/// Sans voyelle, mais à dire : abréviations, unités, onomatopées.
+const Set<String> _keepNoVowel = {
+  'mr', 'mrs', 'ms', 'dr', 'st', 'mme', 'mlle', 'mm', 'km', 'kg', 'cm', 'ml', 'cl',
+  'hmm', 'hm', 'mmh', 'mh', 'mmm', 'pff', 'pfft', 'psst', 'pst', 'chh', 'shh', 'sh',
+  'brr', 'grr', 'tss', 'tsk', 'zz', 'bzz', 'nth', 'vs', 'jr', 'sr', 'pc', 'tv', 'hp', 'xp',
+  'mhm', 'hmph', 'tch', 'tst', 'pfff', 'cf',
+};
+
+const Map<String, String> _digitLetters = {
+  '0': 'o', '5': 's', '8': 'b', '3': 'e', '4': 'a', '6': 'b', '7': 't', '9': 'g', '2': 'z',
+};
+
 final RegExp _spaces = RegExp(r'\s+');
+final RegExp _vowel = RegExp(r'[aeiouyàâäáãåéèêëíìîïóòôöõúùûüýÿœæAEIOUYÀÂÄÁÃÅÉÈÊËÍÌÎÏÓÒÔÖÕÚÙÛÜÝŸŒÆ]');
+final RegExp _wordWithDigits = RegExp(r'(?<![\p{L}\p{N}])[\p{L}\p{N}]*\p{N}[\p{L}\p{N}]*', unicode: true);
+final RegExp _frenchIl = RegExp(r'^1[lI](s?)$');
+/// Même consonne minuscule trois fois ou plus (« Pfffff », « Grrrr »,
+/// « Hmmmm ») ; pas « XXX » (30) ni « www ».
+final RegExp _consonantRun = RegExp(r'([b-df-hj-np-tvxz])\1{2,}');
+/// Mot de 2 à 4 lettres, seul (pas une partie de « l'homme » ou « peut-être »).
+final RegExp _noiseWord =
+    RegExp(r"(?<![\p{L}\p{N}'’\-])(\p{L}{2,4})(?![\p{L}\p{N}'’\-])\s?", unicode: true);
 final RegExp _letter = RegExp(r'\p{L}', unicode: true);
 final RegExp _letterOrDigit = RegExp(r'[\p{L}\p{N}]', unicode: true);
 final RegExp _cased = RegExp(r'[\p{Lu}\p{Ll}]', unicode: true);

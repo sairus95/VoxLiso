@@ -251,7 +251,7 @@ class WordLearner {
       }
 
       // Mot que la correction ramène à un mot courant : sans doute mal lu.
-      final fixed = SpellFixer.fix(lower, dict);
+      final fixed = SpellFixer.fix(lower, dict, substitutions: false);
       final near = fixed != lower;
       if (near && fixed.split(' ').every((p) => (dict.rank[p] ?? WordList.learnedRank) < 5000)) {
         continue;

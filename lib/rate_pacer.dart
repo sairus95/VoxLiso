@@ -39,9 +39,17 @@ class RatePacer {
 
   /// Sous-titre long (en caractères) à partir duquel la voix accélère dès
   /// le début, et longueur qui donne [ownBoost] (deux longues lignes).
-  static const int ownStart = 60;
-  static const int ownFull = 140;
-  static const double ownBoost = 0.35;
+  ///
+  /// v1.1.031 (14/12/2026, « voix trop rapide » sur un jeu vidéo depuis la
+  /// v1.1.030) : +15 % au plus (+35 % avant), à partir de 80 caractères.
+  static const int ownStart = 80;
+  static const int ownFull = 160;
+  static const double ownBoost = 0.15;
+
+  /// Accélération la plus forte sans vrai retard (long sous-titre, rythme du
+  /// film) : au-delà, la voix avale des mots. Seul un vrai retard (sous-titres
+  /// suivants déjà en attente) peut aller plus loin, comme avant la v1.1.030.
+  static const double gentleMax = 1.25;
 
   /// Multiplicateur pour la phrase qui commence. [ownChars] : texte du
   /// sous-titre en cours encore à dire ; [floor] : vitesse qu'il faut au moins
@@ -55,10 +63,8 @@ class RatePacer {
     final lag = ((waitingChars - startChars) / (fullChars - startChars)).clamp(0.0, 1.0);
     final rush = ((waitingChars - fullChars) / (rushChars - fullChars)).clamp(0.0, 1.0);
     final own = ((ownChars - ownStart) / (ownFull - ownStart)).clamp(0.0, 1.0);
-    final target = math.max(
-      math.max(1.0 + maxBoost * lag + rushBoost * rush, 1.0 + ownBoost * own),
-      floor,
-    );
+    final gentle = math.min(math.max(1.0 + ownBoost * own, floor), gentleMax);
+    final target = math.max(1.0 + maxBoost * lag + rushBoost * rush, gentle);
     final f = target >= _factor
         ? math.min(target, _factor + maxRise)
         : math.max(target, _factor - maxFall);
@@ -77,10 +83,19 @@ class RatePacer {
 /// - rythme des sous-titres : caractères d'un sous-titre divisés par le temps
 ///   jusqu'à l'apparition du suivant (dialogue continu : entre 0,8 et 8 s) ;
 /// - vitesse de la voix : caractères dits par seconde, ramenés à la vitesse
-///   choisie (phrases de 12 caractères ou plus) ;
+///   choisie (phrases de 20 caractères et 0,8 s ou plus) ;
 /// - [factor] : ce qu'il faut pour dire chaque sous-titre avant le suivant
-///   (+5 % de marge), entre 1 et 1,6.
+///   (+5 % de marge), entre 1 et [maxFactor].
+///
+/// v1.1.031 (« voix trop rapide », jeu vidéo) : les dialogues d'un jeu vont
+/// plus vite que n'importe quelle voix, le facteur restait collé à 1,6 et la
+/// voix avalait des mots. Maintenant 1,25 au plus, appliqué seulement quand
+/// la voix est vraiment en retard (voir `SpeechService._paceFor`), et la
+/// vitesse de la voix est mesurée depuis le vrai début de la parole (avant,
+/// le temps de démarrage du moteur la faisait paraître plus lente).
 class PaceModel {
+  static const double maxFactor = 1.25;
+
   double? _filmCps;
   double? _voiceCps;
   DateTime? _lastAppeared;
@@ -105,7 +120,7 @@ class PaceModel {
   /// [chars] caractères dits en [took], à [factor] fois la vitesse choisie.
   void spoken(int chars, Duration took, double factor) {
     final s = took.inMilliseconds / 1000;
-    if (chars < 12 || s < 0.4 || factor <= 0) return;
+    if (chars < 20 || s < 0.8 || factor <= 0) return;
     _voiceCps = _ema(_voiceCps, (chars / s / factor).clamp(5.0, 40.0), 0.3);
   }
 
@@ -113,7 +128,7 @@ class PaceModel {
   double get factor {
     final f = _filmCps, v = _voiceCps;
     if (f == null || v == null) return 1.0;
-    return (f / v * 1.05).clamp(1.0, 1.6).toDouble();
+    return (f / v * 1.05).clamp(1.0, maxFactor).toDouble();
   }
 
   void reset() {
