@@ -155,7 +155,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
   _SaidRecord? _lastReported;
   MisreadLog? _misread;
 
-  /// Évolution de l'IA : un « film » par lecture (rien n'est envoyé).
+  /// Évolution de l'IA : une session par lecture (rien n'est envoyé).
   late final AiStats _aiStats = AiStats.decode(s.aiStatsJson);
 
   Timer? _aiTimer;
@@ -185,7 +185,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
             ? 'Lecture en pause ($mode).'
             : 'Lecture en cours ($mode).';
     final film = _reading
-        ? (_aiStats.running ? ' Film en cours compté.' : ' Attention : aucun film en cours, rien n\'est compté.')
+        ? (_aiStats.running ? ' Session en cours comptée.' : ' Attention : aucune session en cours, rien n\'est compté.')
         : '';
     final learn = s.learnWords
         ? 'Apprentissage activé : ${_learner.wordCount()} mot(s) appris en tout.'
@@ -193,8 +193,8 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     final last = _aiStats.sessions.isEmpty ? null : _aiStats.sessions.last;
     String two(int n) => n.toString().padLeft(2, '0');
     final saved = last == null
-        ? ' Aucun film enregistré.'
-        : ' Dernier film enregistré : ${two(last.start.day)}/${two(last.start.month)} à '
+        ? ' Aucune session enregistrée.'
+        : ' Dernière session enregistrée : ${two(last.start.day)}/${two(last.start.month)} à '
             '${last.start.hour} h ${two(last.start.minute)}, ${last.subtitles} sous-titres.';
     return 'VoxLiso $kAppVersion. $reading$film $learn '
         'Depuis l\'ouverture : ${_aiStats.spoken} sous-titre(s) dit(s), ${_aiStats.counted} compté(s) pour l\'IA.'

@@ -7,7 +7,8 @@ import 'languages.dart';
 
 /// Écran « Évolution de l'IA » (01/12/2026) : résumé (lisible et à écouter),
 /// graphique des mots reconnus semaine par semaine, tableau des semaines et
-/// derniers films. Tout est calculé sur le téléphone ; rien n'est envoyé.
+/// dernières sessions (par session depuis le 19/12/2026, avant par « film »).
+/// Tout est calculé sur le téléphone ; rien n'est envoyé.
 class AiStatsScreen extends StatelessWidget {
   const AiStatsScreen({super.key, required this.stats, this.onSpeak});
 
@@ -20,16 +21,14 @@ class AiStatsScreen extends StatelessWidget {
   static String _day(DateTime d) => '${_two(d.day)}/${_two(d.month)}';
   static String _pc(double v) => '${v.toStringAsFixed(1).replaceAll('.', ',')} %';
 
-  /// Film en cours, en direct (07/12/2026) : on voit l'IA travailler sans
+  /// Session en cours, en direct (07/12/2026) : on voit l'IA travailler sans
   /// attendre la fin de la lecture.
   static String _currentText(AiSession f) {
     if (f.subtitles == 0) return 'Lecture en cours : aucun sous-titre dit pour l\'instant.';
-    final rest = math.max(0, AiStats.minSubtitles - f.subtitles);
-    return 'Depuis ${f.start.hour} h ${_two(f.start.minute)} : ${f.subtitles} sous-titre(s), '
+    return 'Depuis ${_day(f.start)} à ${f.start.hour} h ${_two(f.start.minute)} : ${f.subtitles} sous-titre(s), '
         '${_pc(f.knownPercent)} de mots reconnus. Réparations : ${f.learnedFixes} erreur(s) apprise(s), '
         '${f.phrases} bout(s) de phrase, ${f.corrections} correction(s). '
-        'Mots : ${f.learned} appris, ${f.forgotten} oublié(s). ${f.misreads} « Mal lu ».'
-        '${rest > 0 ? ' Compté comme un film à partir de ${AiStats.minSubtitles} sous-titres (encore $rest).' : ''}';
+        'Mots : ${f.learned} appris, ${f.forgotten} oublié(s). ${f.misreads} « Mal lu ».';
   }
 
   @override
@@ -37,10 +36,10 @@ class AiStatsScreen extends StatelessWidget {
     final theme = Theme.of(context);
     final weeks = stats.weeks();
     final summary = stats.summary();
-    final films = stats.sessions.reversed.take(10).toList();
-    final measured = weeks.where((w) => w.films > 0).toList();
+    final recent = stats.sessions.reversed.take(10).toList();
+    final measured = weeks.where((w) => w.sessionCount > 0).toList();
     final chartLabel = measured.isEmpty
-        ? 'Graphique vide : aucun film ces 8 dernières semaines.'
+        ? 'Graphique vide : aucune session ces 8 dernières semaines.'
         : 'Mots reconnus par semaine : ${[
             for (final w in measured) 'semaine du ${_day(w.monday)}, ${w.knownPercent.round()} %',
           ].join(' ; ')}.';
@@ -68,14 +67,8 @@ class AiStatsScreen extends StatelessWidget {
           ],
           if (stats.current != null) ...[
             const SizedBox(height: 16),
-            Text('Film en cours', style: theme.textTheme.titleSmall),
+            Text('Session en cours', style: theme.textTheme.titleSmall),
             Text(_currentText(stats.current!)),
-          ] else if (stats.pending != null) ...[
-            const SizedBox(height: 16),
-            Text('Lecture courte en attente', style: theme.textTheme.titleSmall),
-            Text('${stats.pending!.subtitles} sous-titre(s) le ${_day(stats.pending!.start)} : pas encore un film '
-                '(${AiStats.minSubtitles} sous-titres). Si vous relancez la lecture dans les '
-                '${AiStats.resumeGap.inMinutes} minutes, elle continue et sera comptée.'),
           ],
           const SizedBox(height: 16),
           Text('Mots reconnus, semaine par semaine', style: theme.textTheme.titleSmall),
@@ -95,25 +88,27 @@ class AiStatsScreen extends StatelessWidget {
           Text(
             'Mots reconnus : part des mots dits qui sont des mots de la langue ou des mots appris. '
             'Réparations : erreurs apprises, bouts de phrase et corrections avec le contexte. '
-            'Oubliés : mots appris à tort, contredits par les lectures ou signalés « Mal lu ».',
+            'Oubliés : mots appris à tort, contredits par les lectures ou signalés « Mal lu ». '
+            'Une session va du bouton « Lire » à « Arrêter » ; une lecture relancée moins de '
+            '${AiStats.resumeGap.inMinutes} minutes après continue la même session.',
             style: theme.textTheme.bodySmall,
           ),
           const SizedBox(height: 16),
           Text('Semaines', style: theme.textTheme.titleSmall),
           for (final w in weeks.reversed)
-            if (w.films > 0)
+            if (w.sessionCount > 0)
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 title: Text('Semaine du ${_day(w.monday)} : ${_pc(w.knownPercent)} de mots reconnus'),
-                subtitle: Text('${w.films} film(s), ${w.subtitles} sous-titres, ${w.repairs} réparation(s) '
+                subtitle: Text('${w.sessionCount} session(s), ${w.subtitles} sous-titres, ${w.repairs} réparation(s) '
                     '(${w.repairsPer100.round()} pour 100), ${w.learned} mot(s) appris, '
                     '${w.forgotten} oublié(s), ${w.misreads} « Mal lu ».'),
               ),
           if (measured.isEmpty) const Text('Aucune semaine mesurée pour l\'instant.'),
           const SizedBox(height: 16),
-          Text('Derniers films', style: theme.textTheme.titleSmall),
-          if (films.isEmpty) const Text('Aucun film mesuré pour l\'instant.'),
-          for (final f in films)
+          Text('Dernières sessions', style: theme.textTheme.titleSmall),
+          if (recent.isEmpty) const Text('Aucune session mesurée pour l\'instant.'),
+          for (final f in recent)
             ListTile(
               contentPadding: EdgeInsets.zero,
               title: Text('${_day(f.start)} à ${f.start.hour} h ${_two(f.start.minute)}'
@@ -140,7 +135,7 @@ class _WeeksChart extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     if (weeks.isEmpty) return;
     const bottom = 22.0, top = 16.0;
-    final values = [for (final w in weeks) if (w.films > 0) w.knownPercent];
+    final values = [for (final w in weeks) if (w.sessionCount > 0) w.knownPercent];
     final lo = values.isEmpty ? 50.0 : math.max(0.0, (values.reduce(math.min) - 5) ~/ 5 * 5.0);
     const hi = 100.0;
     final h = size.height - bottom - top;
@@ -162,7 +157,7 @@ class _WeeksChart extends CustomPainter {
       final w = weeks[i];
       final cx = slot * (i + 0.5);
       label('${w.monday.day}/${w.monday.month}', Offset(cx, top + h + 4), fontSize: 10);
-      if (w.films == 0) continue;
+      if (w.sessionCount == 0) continue;
       final v = w.knownPercent.clamp(lo, hi);
       final barH = h * (v - lo) / (hi - lo);
       final rect = Rect.fromLTWH(cx - slot * 0.3, top + h - barH, slot * 0.6, barH);

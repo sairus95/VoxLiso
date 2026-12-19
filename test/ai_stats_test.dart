@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:voxliso/ai_stats.dart';
 import 'package:voxliso/reading_pipeline.dart';
@@ -19,12 +21,12 @@ void main() {
   }
 
   group('Évolution de l\'IA', () {
-    test('une lecture de moins de 10 sous-titres n\'est pas un film', () {
+    test('par session (19/12) : chaque lecture compte, même courte ; sans sous-titre, rien', () {
       final st = AiStats();
-      expect(film(st, 1, 9), isNull);
+      expect(film(st, 1, 0), isNull);
       expect(st.sessions, isEmpty);
-      expect(film(st, 1, 10), isNotNull);
-      expect(st.sessions.length, 1);
+      expect(film(st, 1, 3), isNotNull);
+      expect(st.sessions.single.subtitles, 3);
     });
 
     test('mots reconnus, réparations, mots appris et oubliés', () {
@@ -78,25 +80,25 @@ void main() {
       final ws = st.weeks(now: DateTime(2026, 12, 9));
       expect(ws.length, 8);
       expect(ws.last.monday, DateTime(2026, 12, 7));
-      expect(ws.last.films, 1);
+      expect(ws.last.sessionCount, 1);
       expect(ws.last.knownPercent, 100);
       expect(ws[6].monday, DateTime(2026, 11, 30));
-      expect(ws[6].films, 2);
+      expect(ws[6].sessionCount, 2);
       expect(ws[6].knownPercent, 80);
-      expect(ws.first.films, 0);
+      expect(ws.first.sessionCount, 0);
     });
 
     test('résumé : comparaison avec la semaine précédente', () {
       final st = AiStats();
-      expect(st.summary(), contains('Pas encore de film'));
+      expect(st.summary(), contains('Pas encore de session'));
       film(st, 1, 10, said: 'Je viens de la rnaison', counts: {kCorrection: 1}, learned: 2);
-      expect(st.summary(now: DateTime(2026, 12, 2)), startsWith('Cette semaine : 1 film(s), 80 %'));
+      expect(st.summary(now: DateTime(2026, 12, 2)), startsWith('Cette semaine : 1 session(s), 80 %'));
       film(st, 8, 10, counts: {kLearnedFix: 1});
       final s = st.summary(now: DateTime(2026, 12, 9));
       expect(s, contains('100 % de mots reconnus (+20 point(s)'));
       expect(s, contains('10 réparation(s) (100 pour 100 sous-titres)'));
       expect(s, contains('Aucune lecture signalée'));
-      expect(st.summary(now: DateTime(2026, 12, 16)), startsWith('Pas encore de film cette semaine'));
+      expect(st.summary(now: DateTime(2026, 12, 16)), startsWith('Pas encore de session cette semaine'));
     });
 
     test('enregistrement et relecture ; texte abîmé : statistiques vides', () {
@@ -118,7 +120,7 @@ void main() {
       expect(AiStats.decode(null).sessions, isEmpty);
     });
 
-    test('lectures courtes qui se suivent : un seul film (19/12, « aucun film depuis le 14/12 »)', () {
+    test('lecture relancée moins de 15 minutes après : la même session', () {
       final st = AiStats();
       final t0 = DateTime(2026, 12, 19, 10);
       void read(DateTime start, int n, DateTime end) {
@@ -130,25 +132,19 @@ void main() {
       }
 
       read(t0, 6, t0.add(const Duration(minutes: 5)));
-      expect(st.sessions, isEmpty);
-      expect(st.pending!.subtitles, 6);
-      // Relancée 10 minutes après : la même lecture continue, et devient un film.
+      expect(st.sessions.single.subtitles, 6);
+      // Relancée 10 minutes après (téléphone verrouillé) : elle continue.
       read(t0.add(const Duration(minutes: 15)), 5, t0.add(const Duration(minutes: 20)));
       expect(st.sessions.single.subtitles, 11);
-      expect(st.pending, isNull);
-      // Lecture courte, puis une autre bien plus tard : la courte est oubliée.
+      expect(st.sessions.single.start, t0);
+      // Bien plus tard : nouvelle session.
       read(t0.add(const Duration(hours: 1)), 4, t0.add(const Duration(hours: 1, minutes: 2)));
-      read(t0.add(const Duration(hours: 3)), 3, t0.add(const Duration(hours: 3, minutes: 1)));
-      expect(st.sessions.length, 1);
-      expect(st.pending!.subtitles, 3);
-      // Enregistrée avec le reste : continuée après un redémarrage.
+      expect(st.sessions.length, 2);
       final back = AiStats.decode(st.encode());
-      expect(back.pending!.subtitles, 3);
-      back.startSession(t0.add(const Duration(hours: 3, minutes: 5)));
-      expect(back.current!.subtitles, 3);
+      expect(back.sessions.map((s) => s.subtitles), [11, 4]);
     });
 
-    test('film pas terminé proprement : gardé quand la lecture suivante commence', () {
+    test('session pas terminée proprement : gardée quand la lecture suivante commence', () {
       final st = AiStats()..startSession(DateTime(2026, 12, 19, 10));
       for (var i = 0; i < 12; i++) {
         st.addSubtitle(said: 'Non merci', lang: 'fr', dict: dict);
@@ -156,6 +152,12 @@ void main() {
       st.startSession(DateTime(2026, 12, 19, 11));
       expect(st.sessions.single.subtitles, 12);
       expect(st.current!.subtitles, 0);
+    });
+
+    test('lecture courte gardée par la v1.1.035 : relue comme une session', () {
+      final short = AiSession(start: DateTime(2026, 12, 19, 9), end: DateTime(2026, 12, 19, 9, 5), subtitles: 4);
+      final old = '{"version":1,"sessions":[],"pending":${jsonEncode(short.toJson())}}';
+      expect(AiStats.decode(old).sessions.single.subtitles, 4);
     });
 
     test('au plus 300 films gardés', () {

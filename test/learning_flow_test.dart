@@ -119,17 +119,18 @@ void main() {
       expect(back.sessions.length, 1);
     });
 
-    test('rouverte bien plus tard : nouveau film ; un court début n\'est pas un film', () {
+    test('rouverte bien plus tard : nouvelle session ; une courte compte aussi', () {
       final st = film(12);
       st.checkpoint(DateTime(2026, 12, 7, 20, 30));
       final back = AiStats.decode(st.encode());
       back.resumeSession(DateTime(2026, 12, 7, 23));
       expect(back.current!.subtitles, 0);
-      expect(back.sessions.length, 1); // l'ancien est gardé
+      expect(back.sessions.length, 1); // l'ancienne est gardée
       final short = film(3)..checkpoint(DateTime(2026, 12, 7, 20, 5));
       final back2 = AiStats.decode(short.encode());
-      expect(back2.sessions, isEmpty);
+      expect(back2.sessions.single.subtitles, 3); // par session depuis le 19/12
       back2.resumeSession(DateTime(2026, 12, 7, 20, 10));
+      expect(back2.sessions, isEmpty);
       expect(back2.current!.subtitles, 3);
     });
 

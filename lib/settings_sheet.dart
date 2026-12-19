@@ -91,7 +91,7 @@ class SettingsSheet extends StatefulWidget {
   /// Signalements « Mal lu » (taux d'erreur, liste, envoi).
   final MisreadLog? misread;
 
-  /// Évolution de l'IA (films mesurés) et voix pour en écouter le résumé.
+  /// Évolution de l'IA (sessions mesurées) et voix pour en écouter le résumé.
   final AiStats? aiStats;
   final void Function(String text)? onSpeak;
 
@@ -1393,7 +1393,7 @@ class _SettingsSheetState extends State<SettingsSheet> {
             contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.insights),
             title: const Text('Évolution de l\'IA'),
-            subtitle: const Text('Mots reconnus, réparations, mots appris et oubliés, film par film '
+            subtitle: const Text('Mots reconnus, réparations, mots appris et oubliés, session par session '
                 'et semaine par semaine. Rien n\'est envoyé.'),
             onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
               builder: (_) => AiStatsScreen(stats: widget.aiStats!, onSpeak: widget.onSpeak),
