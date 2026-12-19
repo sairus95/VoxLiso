@@ -145,6 +145,15 @@ class AiStats {
   /// Mots appris / oubliés déjà comptés dans le film repris.
   int _learnedBefore = 0, _forgottenBefore = 0;
 
+  /// Lecture trop courte pour être un film (moins de [minSubtitles]
+  /// sous-titres), gardée : la lecture suivante, si elle commence dans les
+  /// [resumeGap], la continue (19/12/2026, « aucun film depuis le 14/12 » :
+  /// une partie de jeu coupée en petites lectures n'était jamais comptée).
+  AiSession? _pending;
+
+  /// Lecture courte en attente (affichée dans « Évolution de l'IA »).
+  AiSession? get pending => _pending;
+
   bool get running => _current != null;
 
   /// Depuis l'ouverture de l'application (non enregistré) : sous-titres dits,
@@ -159,11 +168,25 @@ class AiStats {
   AiSession? get current => _current;
 
   /// Début d'une lecture ; [learnedTotal] et [forgottenTotal] : compteurs de l'IA.
+  ///
+  /// Un film encore ouvert (lecture précédente pas terminée proprement) est
+  /// d'abord terminé et gardé, au lieu d'être remplacé. Une lecture courte
+  /// terminée il y a moins de [resumeGap] est continuée.
   void startSession(DateTime now, {int learnedTotal = 0, int forgottenTotal = 0}) {
+    if (_current != null) endSession(now, learnedTotal: learnedTotal, forgottenTotal: forgottenTotal);
     _paused = null;
-    _current = AiSession(start: now);
+    final p = _pending;
+    _pending = null;
     _learnedAtStart = learnedTotal;
     _forgottenAtStart = forgottenTotal;
+    final gap = p == null ? null : now.difference(p.end);
+    if (p != null && !gap!.isNegative && gap <= resumeGap) {
+      _current = p;
+      _learnedBefore = p.learned;
+      _forgottenBefore = p.forgotten;
+      return;
+    }
+    _current = AiSession(start: now);
     _learnedBefore = _forgottenBefore = 0;
   }
 
@@ -179,6 +202,7 @@ class AiStats {
     }
     sessions.remove(p);
     _paused = null;
+    if (identical(_pending, p)) _pending = null;
     _current = p;
     _learnedAtStart = learnedTotal;
     _forgottenAtStart = forgottenTotal;
@@ -221,12 +245,17 @@ class AiStats {
 
   void markMisread() => _current?.misreads++;
 
-  /// Fin d'une lecture : le film est gardé s'il a au moins [minSubtitles] sous-titres.
+  /// Fin d'une lecture : le film est gardé s'il a au moins [minSubtitles]
+  /// sous-titres ; sinon il attend d'être continué par la lecture suivante.
   AiSession? endSession(DateTime now, {int learnedTotal = 0, int forgottenTotal = 0}) {
     checkpoint(now, learnedTotal: learnedTotal, forgottenTotal: forgottenTotal);
     final s = _current;
     _current = null;
-    if (s == null || s.subtitles < minSubtitles) return null;
+    if (s == null) return null;
+    if (s.subtitles < minSubtitles) {
+      if (s.subtitles > 0) _pending = s;
+      return null;
+    }
     sessions.add(s);
     if (sessions.length > maxSessions) sessions.removeRange(0, sessions.length - maxSessions);
     return s;
@@ -294,6 +323,7 @@ class AiStats {
         'version': 1,
         'sessions': [for (final s in sessions) s.toJson()],
         if (_current != null) 'current': _current!.toJson(),
+        if (_pending != null) 'pending': _pending!.toJson(),
       });
 
   /// Relit les films ; un texte illisible donne des statistiques vides.
@@ -308,14 +338,21 @@ class AiStats {
       }
       // Film en cours quand l'application s'est fermée : compté comme un film
       // (s'il a assez de sous-titres), ou repris si la lecture continue.
+      st._pending = AiSession.fromJson(data['pending']);
       final c = AiSession.fromJson(data['current']);
       if (c != null) {
         st._paused = c;
-        if (c.subtitles >= minSubtitles) st.sessions.add(c);
+        if (c.subtitles >= minSubtitles) {
+          st.sessions.add(c);
+        } else if (c.subtitles > 0) {
+          // Lecture courte interrompue : la suivante pourra la continuer.
+          st._pending = c;
+        }
       }
     } catch (_) {
       st.sessions.clear();
       st._paused = null;
+      st._pending = null;
     }
     return st;
   }

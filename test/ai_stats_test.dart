@@ -118,6 +118,46 @@ void main() {
       expect(AiStats.decode(null).sessions, isEmpty);
     });
 
+    test('lectures courtes qui se suivent : un seul film (19/12, « aucun film depuis le 14/12 »)', () {
+      final st = AiStats();
+      final t0 = DateTime(2026, 12, 19, 10);
+      void read(DateTime start, int n, DateTime end) {
+        st.startSession(start);
+        for (var i = 0; i < n; i++) {
+          st.addSubtitle(said: 'Je viens de la maison', lang: 'fr', dict: dict);
+        }
+        st.endSession(end);
+      }
+
+      read(t0, 6, t0.add(const Duration(minutes: 5)));
+      expect(st.sessions, isEmpty);
+      expect(st.pending!.subtitles, 6);
+      // Relancée 10 minutes après : la même lecture continue, et devient un film.
+      read(t0.add(const Duration(minutes: 15)), 5, t0.add(const Duration(minutes: 20)));
+      expect(st.sessions.single.subtitles, 11);
+      expect(st.pending, isNull);
+      // Lecture courte, puis une autre bien plus tard : la courte est oubliée.
+      read(t0.add(const Duration(hours: 1)), 4, t0.add(const Duration(hours: 1, minutes: 2)));
+      read(t0.add(const Duration(hours: 3)), 3, t0.add(const Duration(hours: 3, minutes: 1)));
+      expect(st.sessions.length, 1);
+      expect(st.pending!.subtitles, 3);
+      // Enregistrée avec le reste : continuée après un redémarrage.
+      final back = AiStats.decode(st.encode());
+      expect(back.pending!.subtitles, 3);
+      back.startSession(t0.add(const Duration(hours: 3, minutes: 5)));
+      expect(back.current!.subtitles, 3);
+    });
+
+    test('film pas terminé proprement : gardé quand la lecture suivante commence', () {
+      final st = AiStats()..startSession(DateTime(2026, 12, 19, 10));
+      for (var i = 0; i < 12; i++) {
+        st.addSubtitle(said: 'Non merci', lang: 'fr', dict: dict);
+      }
+      st.startSession(DateTime(2026, 12, 19, 11));
+      expect(st.sessions.single.subtitles, 12);
+      expect(st.current!.subtitles, 0);
+    });
+
     test('au plus 300 films gardés', () {
       final st = AiStats();
       for (var i = 0; i < AiStats.maxSessions + 5; i++) {

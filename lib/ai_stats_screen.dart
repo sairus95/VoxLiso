@@ -70,6 +70,12 @@ class AiStatsScreen extends StatelessWidget {
             const SizedBox(height: 16),
             Text('Film en cours', style: theme.textTheme.titleSmall),
             Text(_currentText(stats.current!)),
+          ] else if (stats.pending != null) ...[
+            const SizedBox(height: 16),
+            Text('Lecture courte en attente', style: theme.textTheme.titleSmall),
+            Text('${stats.pending!.subtitles} sous-titre(s) le ${_day(stats.pending!.start)} : pas encore un film '
+                '(${AiStats.minSubtitles} sous-titres). Si vous relancez la lecture dans les '
+                '${AiStats.resumeGap.inMinutes} minutes, elle continue et sera comptée.'),
           ],
           const SizedBox(height: 16),
           Text('Mots reconnus, semaine par semaine', style: theme.textTheme.titleSmall),
