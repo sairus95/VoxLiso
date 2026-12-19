@@ -72,6 +72,8 @@ const List<List<String>> _confusions = [
   ['l', 'i'], ['i', 'l'], ['l', 't'], ['t', 'l'], ['c', 'e'], ['e', 'c'],
   ['u', 'v'], ['v', 'u'], ['n', 'h'], ['h', 'n'], ['n', 'u'], ['u', 'n'],
   ['o', 'a'], ['a', 'o'], ['f', 't'], ['t', 'f'], ['i', 'j'], ['j', 'i'],
+  // « nême » -> « même » (export de mots appris du 19/12/2026).
+  ['n', 'm'], ['m', 'n'],
 ];
 
 /// Confusions sûres pour corriger un mot rare du dictionnaire vers un mot
@@ -148,7 +150,6 @@ class SpellFixer {
   static String fix(String text, WordList list,
       {int maxRank = 30000, String lang = '', WordContext? context, bool substitutions = true}) {
     if (lang == 'fr') text = text.replaceAllMapped(_silFr, (m) => "${m[1]}'il ");
-    final before0 = text;
     text = _joinSpacedLetters(text, list, lang);
     text = _rejoin(text, list, maxRank, context);
     final out = StringBuffer();
@@ -182,10 +183,10 @@ class SpellFixer {
       last = m.end;
     }
     out.write(text.substring(last));
-    final result = out.toString();
-    // Mots recollés ou recoupés ci-dessus (« c e s t » → « cest ») : élision
-    // remise (« c'est »), comme pour le texte lu (`fixPunctuation`).
-    return result == before0 ? result : restoreApostrophes(result, lang: lang, dict: list);
+    // Mots recollés ou recoupés ci-dessus (« c e s t » → « cest »), ou
+    // laissés par une erreur apprise ou un bout de phrase : élision remise
+    // (« c'est »), comme pour le texte lu (`fixPunctuation`).
+    return restoreApostrophes(out.toString(), lang: lang, dict: list);
   }
 
   /// Lettres d'un mot qui se suffisent à elles-mêmes, par langue (« à », « y »).

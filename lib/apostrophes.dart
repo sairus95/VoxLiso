@@ -74,29 +74,87 @@ const int _commonRank = 5000;
 
 /// « jai » → « j'ai » : mot rare (ou inconnu) fait d'une lettre d'élision et
 /// d'un mot bien plus courant (20 fois au moins). Un nom au milieu d'une
-/// phrase (« Lamar ») n'est pas touché.
+/// phrase (« Lamar ») n'est pas touché. Aussi (export de mots appris du
+/// 19/12/2026) : apostrophe lue comme une lettre (« jfai », « ciest »,
+/// « dlici » → « j'ai », « c'est », « d'ici ») et « à » collé à un verbe
+/// (« aouvrir », « afermer » → « à ouvrir », « à fermer »).
 String _gluedFrench(String text, WordList dict) {
   return text.replaceAllMapped(_word, (m) {
     final w = m[0]!;
-    final g = _gluedElision.firstMatch(w);
-    if (g == null) return w;
     // Mot qui fait partie d'une élision ou d'un trait d'union (« aujourd'hui »).
     if (m.start > 0 && "'’-".contains(text[m.start - 1])) return w;
     if (m.end < text.length && "'’".contains(text[m.end])) return w;
-    if (_isUpper(w[0]) && w != w.toUpperCase() && !_atSentenceStart(text, m.start)) return w;
+    final capital = _isUpper(w[0]) && w != w.toUpperCase();
+    if (capital && !_atSentenceStart(text, m.start)) return w;
     final lower = w.toLowerCase();
-    final prefix = g[1]!, rest = g[2]!;
-    final restLower = rest.toLowerCase();
-    if (restLower.length < 2 && restLower != 'y' && restLower != 'a') return w;
-    // « ca » (pour « ça »), « da », « ja » : pas des élisions.
-    if (restLower == 'a' && !'lmtn'.contains(prefix.toLowerCase())) return w;
-    final rr = dict.rank[restLower];
-    if (rr == null || rr >= 20000) return w;
-    final rt = dict.rank[lower];
-    if (rt != null && (dict.learned.contains(lower) || rt < _commonRank || rr * 20 >= rt)) return w;
-    return "$prefix'$rest";
+    final g = _gluedElision.firstMatch(w);
+    final plain = g == null ? null : _plainElision(w, lower, g[1]!, g[2]!, dict);
+    return plain ?? _misreadElision(w, lower, capital, dict) ?? _gluedA(w, lower, dict) ?? w;
   });
 }
+
+/// « jfai » → « j'ai » : lettre d'élision, puis « f », « i » ou « l » (une
+/// apostrophe mal lue), puis un mot courant (rang < 3 000 ; < 300 pour un mot
+/// à majuscule, souvent un prénom : « Liam »). Mot inconnu ou rare seulement.
+String? _misreadElision(String w, String lower, bool capital, WordList dict) {
+  final g = _misreadApostrophe.firstMatch(w);
+  if (g == null) return null;
+  final rest = g[3]!;
+  final restLower = rest.toLowerCase();
+  if (restLower.length < 2) return null;
+  final rr = dict.rank[restLower];
+  if (rr == null || rr >= (capital ? 300 : 3000)) return null;
+  final rt = dict.rank[lower];
+  if (rt != null && (dict.learned.contains(lower) || rt < _commonRank || rr * 20 >= rt)) return null;
+  return "${g[1]}'$rest";
+}
+
+/// « aouvrir » → « à ouvrir » : « a » collé devant un verbe courant à
+/// l'infinitif (rang < 5 000), si le mot n'est pas un mot de la langue à une
+/// lettre près (« aprendre » est « apprendre », pas « à prendre »).
+String? _gluedA(String w, String lower, WordList dict) {
+  if (lower.length < 5 || !lower.startsWith('a') || dict.rank.containsKey(lower)) return null;
+  final rest = lower.substring(1);
+  final rr = dict.rank[rest];
+  if (rr == null || rr >= 5000 || !_infinitive.hasMatch(rest)) return null;
+  const letters = 'abcdefghijklmnopqrstuvwxyzéèêàâîôûç';
+  for (var i = 0; i <= lower.length; i++) {
+    for (final c in letters.split('')) {
+      final inserted = lower.substring(0, i) + c + lower.substring(i);
+      if ((dict.rank[inserted] ?? 1 << 30) < 20000) return null;
+      // Une autre lettre, sauf à la place du « a » lui-même (« couvrir »).
+      if (i > 0 && i < lower.length && c != lower[i]) {
+        final changed = lower.substring(0, i) + c + lower.substring(i + 1);
+        if (changed != lower && !changed.startsWith('à') && (dict.rank[changed] ?? 1 << 30) < 20000) return null;
+      }
+    }
+  }
+  final a = _isUpper(w[0]) ? 'À' : 'à';
+  return '$a ${w.substring(1)}';
+}
+
+/// Élision collée simple (« jai », « cest », « lhomme »).
+String? _plainElision(String w, String lower, String prefix, String rest, WordList dict) {
+  final restLower = rest.toLowerCase();
+  if (restLower.length < 2 && restLower != 'y' && restLower != 'a') return null;
+  // « ca » (pour « ça »), « da », « ja » : pas des élisions.
+  if (restLower == 'a' && !'lmtn'.contains(prefix.toLowerCase())) return null;
+  final rr = dict.rank[restLower];
+  if (rr == null || rr >= 20000) return null;
+  final rt = dict.rank[lower];
+  if (rt != null && (dict.learned.contains(lower) || rt < _commonRank || rr * 20 >= rt)) return null;
+  return "$prefix'$rest";
+}
+
+/// Lettre d'élision, une apostrophe lue « f », « i » ou « l », puis un mot qui
+/// commence par une voyelle.
+final RegExp _misreadApostrophe = RegExp(
+  "^(qu|Qu|QU|[cdjlmnstCDJLMNST])([filFIL])([$_vowels]\\p{L}*)\$",
+  unicode: true,
+);
+
+/// Infinitif français (« ouvrir », « fermer », « prendre », « voir »).
+final RegExp _infinitive = RegExp(r'(?:er|ir|re|oir)$');
 
 bool _isUpper(String c) => c != c.toLowerCase();
 

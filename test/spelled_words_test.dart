@@ -10,6 +10,7 @@ import 'package:voxliso/punctuation.dart';
 import 'package:voxliso/speech_text.dart';
 import 'package:voxliso/spell_fixer.dart';
 import 'package:voxliso/text_tools.dart';
+import 'package:voxliso/word_learner.dart';
 
 WordList _dict(String lang) => WordList.fromWords(const LineSplitter()
     .convert(utf8.decode(gzip.decode(File('assets/dict/$lang.txt.gz').readAsBytesSync()))));
@@ -77,8 +78,9 @@ void main() {
       expect(SpellFixer.fix('Je rentre à la maisom.', fr, lang: 'fr'), 'Je rentre à la maison.');
       // Un nom n'est pas changé ainsi.
       expect(SpellFixer.fix('Je vois Maisom.', fr, lang: 'fr'), 'Je vois Maisom.');
+      expect(SpellFixer.fix('bonjoir', fr, lang: 'fr'), 'bonjour');
       // Pas pour juger un mot à apprendre.
-      expect(SpellFixer.fix('maisom', fr, substitutions: false), 'maisom');
+      expect(SpellFixer.fix('bonjoir', fr, substitutions: false), 'bonjoir');
     });
   });
 
@@ -102,6 +104,40 @@ void main() {
       expect(foldLookalikes('Привет'), 'Привет');
       expect(foldLookalikes('Ｏｋ？'), 'Ok？');
       expect(subtitleParts(['ﬁni, ｏｕｉ.']), ['fini, oui.']);
+    });
+  });
+
+  group('Export des mots appris du 19/12 (jeu vidéo à la caméra)', () {
+    test('lettres vietnamiennes à la place des accents français', () {
+      const pairs = {
+        'prết': 'prêt', 'arrếte': 'arrête', 'cộté': 'côté', 'qưelle': 'quelle',
+        'télėphone': 'téléphone', 'dėjà': 'déjà', 'bientột': 'bientôt', 'ếtes': 'êtes',
+      };
+      pairs.forEach((read, right) => expect(foldLookalikes(read), right));
+      expect(subtitleParts(['Enchantề.']), ['Enchantê.']);
+      expect(SpellFixer.fix('Enchantê.', fr, lang: 'fr'), 'Enchanté.');
+      expect(normalizeForCompare('prết'), normalizeForCompare('prêt'));
+    });
+    test('apostrophe lue comme une lettre, « à » collé', () {
+      expect(restoreApostrophes('Ciest pas grave, jfai compris.', lang: 'fr', dict: fr),
+          "C'est pas grave, j'ai compris.");
+      expect(restoreApostrophes('Il y a rien aouvrir ici.', lang: 'fr', dict: fr), 'Il y a rien à ouvrir ici.');
+      // « aprendre » est « apprendre » mal lu, pas « à prendre ».
+      expect(restoreApostrophes('Tu dois aprendre.', lang: 'fr', dict: fr), 'Tu dois aprendre.');
+    });
+    test('« nême » → « même »', () {
+      expect(SpellFixer.fix('Quand nême.', fr, lang: 'fr'), 'Quand même.');
+    });
+    test('erreurs apprises qui perdaient l\'élision : ni apprises, ni appliquées, ni partagées', () {
+      expect(WordLearner.elisionGlueFix('fr', 'jadore', 'adore', fr), isTrue);
+      expect(WordLearner.elisionGlueFix('fr', 'nimporte', 'importe', null), isTrue);
+      expect(WordLearner.elisionGlueFix('fr', 'aouvrir', 'ouvrir', null), isTrue);
+      expect(WordLearner.elisionGlueFix('fr', 'ciest', 'cest', fr), isTrue);
+      expect(WordLearner.elisionGlueFix('fr', 'jfai', 'jai', null), isTrue);
+      // Vraies erreurs de lecture : gardées.
+      expect(WordLearner.elisionGlueFix('fr', 'blen', 'bien', fr), isFalse);
+      expect(WordLearner.elisionGlueFix('fr', 'larnar', 'lamar', fr), isFalse);
+      expect(WordLearner.elisionGlueFix('de', 'jadore', 'adore', null), isFalse);
     });
   });
 
