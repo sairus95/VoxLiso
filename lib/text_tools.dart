@@ -46,7 +46,18 @@ const Map<String, String> _lookalikes = {
   'і': 'i', 'ј': 'j', 'ѕ': 's', 'Α': 'A', 'Β': 'B', 'Ε': 'E', 'Ζ': 'Z', 'Η': 'H', 'Ι': 'I',
   'Κ': 'K', 'Μ': 'M', 'Ν': 'N', 'Ο': 'O', 'Ρ': 'P', 'Τ': 'T', 'Υ': 'Y', 'Χ': 'X', 'ο': 'o',
 };
+/// Lettres vietnamiennes (et ư, ơ, ė, ĩ, ũ, ǎ…) qu'aucune des langues lues
+/// n'emploie, renvoyées par la reconnaissance de texte à la place des lettres
+/// accentuées françaises (export de mots appris du 19/12/2026 : « prết »,
+/// « arrếte », « enchantề », « cộté », « qưelle », « télėphone », « dėjà ») :
+/// ramenées à la lettre la plus proche (circonflexe gardé, « ė » → « é ») ; le
+/// dictionnaire remet ensuite le bon accent (« enchantê » → « enchanté »).
+const Map<String, String> _foreignAccents = {
+  'Ạ': 'A', 'ạ': 'a', 'Ả': 'A', 'ả': 'a', 'Ấ': 'Â', 'ấ': 'â', 'Ầ': 'Â', 'ầ': 'â', 'Ẩ': 'Â', 'ẩ': 'â', 'Ẫ': 'Â', 'ẫ': 'â', 'Ậ': 'Â', 'ậ': 'â', 'Ắ': 'A', 'ắ': 'a', 'Ằ': 'A', 'ằ': 'a', 'Ẳ': 'A', 'ẳ': 'a', 'Ẵ': 'A', 'ẵ': 'a', 'Ặ': 'A', 'ặ': 'a', 'Ẹ': 'E', 'ẹ': 'e', 'Ẻ': 'E', 'ẻ': 'e', 'Ẽ': 'E', 'ẽ': 'e', 'Ế': 'Ê', 'ế': 'ê', 'Ề': 'Ê', 'ề': 'ê', 'Ể': 'Ê', 'ể': 'ê', 'Ễ': 'Ê', 'ễ': 'ê', 'Ệ': 'Ê', 'ệ': 'ê', 'Ỉ': 'I', 'ỉ': 'i', 'Ị': 'I', 'ị': 'i', 'Ọ': 'O', 'ọ': 'o', 'Ỏ': 'O', 'ỏ': 'o', 'Ố': 'Ô', 'ố': 'ô', 'Ồ': 'Ô', 'ồ': 'ô', 'Ổ': 'Ô', 'ổ': 'ô', 'Ỗ': 'Ô', 'ỗ': 'ô', 'Ộ': 'Ô', 'ộ': 'ô', 'Ớ': 'O', 'ớ': 'o', 'Ờ': 'O', 'ờ': 'o', 'Ở': 'O', 'ở': 'o', 'Ỡ': 'O', 'ỡ': 'o', 'Ợ': 'O', 'ợ': 'o', 'Ụ': 'U', 'ụ': 'u', 'Ủ': 'U', 'ủ': 'u', 'Ứ': 'U', 'ứ': 'u', 'Ừ': 'U', 'ừ': 'u', 'Ử': 'U', 'ử': 'u', 'Ữ': 'U', 'ữ': 'u', 'Ự': 'U', 'ự': 'u', 'Ỳ': 'Y', 'ỳ': 'y', 'Ỵ': 'Y', 'ỵ': 'y', 'Ỷ': 'Y', 'ỷ': 'y', 'Ỹ': 'Y', 'ỹ': 'y', 'Ư': 'U', 'ư': 'u', 'Ơ': 'O', 'ơ': 'o', 'Ĩ': 'I', 'ĩ': 'i', 'Ũ': 'U', 'ũ': 'u', 'Ǎ': 'A', 'ǎ': 'a', 'Ǐ': 'I', 'ǐ': 'i', 'Ǒ': 'O', 'ǒ': 'o', 'Ǔ': 'U', 'ǔ': 'u', 'ė': 'é', 'Ė': 'É',
+};
+
 final RegExp _ligatureRe = RegExp('[${_ligatures.keys.join()}]');
+final RegExp _foreignAccentRe = RegExp('[${_foreignAccents.keys.join()}]');
 final RegExp _mixedScriptWord = RegExp(r'[\p{L}]+', unicode: true);
 final RegExp _latinLetter = RegExp(r'[A-Za-zÀ-ɏ]');
 final RegExp _lookalikeRe = RegExp('[${_lookalikes.keys.join()}]');
@@ -64,6 +75,7 @@ String foldLookalikes(String line) {
         (r >= 0xFF10 && r <= 0xFF19) || (r >= 0xFF21 && r <= 0xFF3A) || (r >= 0xFF41 && r <= 0xFF5A) ? r - 0xFEE0 : r));
   }
   if (_ligatureRe.hasMatch(t)) t = t.replaceAllMapped(_ligatureRe, (m) => _ligatures[m[0]]!);
+  if (_foreignAccentRe.hasMatch(t)) t = t.replaceAllMapped(_foreignAccentRe, (m) => _foreignAccents[m[0]]!);
   if (_lookalikeRe.hasMatch(t)) {
     t = t.replaceAllMapped(_mixedScriptWord, (m) {
       final w = m[0]!;
@@ -177,6 +189,9 @@ const Map<String, String> _accents = {
   'ť': 't', 'ţ': 't', 'ț': 't',
   'ů': 'u', 'ű': 'u', 'ū': 'u',
   'ź': 'z', 'ż': 'z', 'ž': 'z',
+  // Lettres vietnamiennes et voisines, que la reconnaissance de texte renvoie
+  // pour des lettres accentuées françaises (« prết », « cộté », « télėphone »).
+  'ạ': 'a', 'ả': 'a', 'ấ': 'a', 'ầ': 'a', 'ẩ': 'a', 'ẫ': 'a', 'ậ': 'a', 'ắ': 'a', 'ằ': 'a', 'ẳ': 'a', 'ẵ': 'a', 'ặ': 'a', 'ẹ': 'e', 'ẻ': 'e', 'ẽ': 'e', 'ế': 'e', 'ề': 'e', 'ể': 'e', 'ễ': 'e', 'ệ': 'e', 'ỉ': 'i', 'ị': 'i', 'ọ': 'o', 'ỏ': 'o', 'ố': 'o', 'ồ': 'o', 'ổ': 'o', 'ỗ': 'o', 'ộ': 'o', 'ớ': 'o', 'ờ': 'o', 'ở': 'o', 'ỡ': 'o', 'ợ': 'o', 'ụ': 'u', 'ủ': 'u', 'ứ': 'u', 'ừ': 'u', 'ử': 'u', 'ữ': 'u', 'ự': 'u', 'ỳ': 'y', 'ỵ': 'y', 'ỷ': 'y', 'ỹ': 'y', 'ư': 'u', 'ơ': 'o', 'ĩ': 'i', 'ũ': 'u', 'ǎ': 'a', 'ǐ': 'i', 'ǒ': 'o', 'ǔ': 'u', 'ė': 'e', 'ō': 'o',
 };
 
 /// Tout sauf les lettres et chiffres (de toutes les écritures : latin,

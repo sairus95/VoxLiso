@@ -405,6 +405,7 @@ class WordLearner {
           continue;
         }
         if (ReadingVote.isKnownWord(wrong, dict) || right == null) continue;
+        if (elisionGlueFix(lang, wrong, right, dict)) continue;
         done.add(wrong);
         final prev = l.fixes.remove(wrong);
         l.fixes[wrong] = (right, prev != null && prev.$1 == right ? prev.$2 + 1 : 1);
@@ -477,6 +478,7 @@ class WordLearner {
       final fix = l.fixes[lower];
       if (fix == null || fix.$2 < fixCount) return word;
       if (dict != null && dict.contains(lower)) return word;
+      if (elisionGlueFix(lang, lower, fix.$1, dict)) return word;
       final allCaps = word.length > 1 && word == word.toUpperCase();
       final capital = word[0] != word[0].toLowerCase();
       if (capital && !allCaps && fix.$2 < fixCountName && !_atSentenceStart(text, m.start)) {
@@ -490,6 +492,39 @@ class WordLearner {
   }
 
   static final RegExp _letterRun = RegExp(r'\p{L}+', unicode: true);
+
+  /// « Erreur de lecture » qui n'en est pas une (export de mots appris du
+  /// 19/12/2026) : « jadore » → « adore », « nimporte » → « importe »,
+  /// « aouvrir » → « ouvrir » perdent l'élision ou le « à » (le mot lu était
+  /// juste, seule l'apostrophe manquait) ; « jfai » → « jai », « ciest » →
+  /// « cest » mènent à une faute que la voix prononce mal. Ni apprises, ni
+  /// appliquées, ni partagées ; l'apostrophe est remise par `restoreApostrophes`.
+  static bool elisionGlueFix(String lang, String wrong, String right, WordList? dict) {
+    if (!_elisionLangs.contains(lang)) return false;
+    final w = wrong.toLowerCase(), r = right.toLowerCase();
+    if (w.length > r.length && w.endsWith(r) && r.isNotEmpty) {
+      final prefix = w.substring(0, w.length - r.length);
+      if (_glueA.hasMatch(prefix)) return true;
+      if (_gluePrefix.hasMatch(prefix) && _startsVowel.hasMatch(r)) return true;
+    }
+    final g = _glued.firstMatch(r);
+    if (g != null) {
+      if (dict == null) return _knownGlued.contains(r);
+      final rest = dict.rank[g[2]!];
+      final rank = dict.rank[r];
+      // « cest », « jai » : faute rare faite d'un mot très courant (« Lamar »,
+      // nom du jeu, n'en est pas une).
+      if (rest != null && rest < 3000 && (rank == null || (rank >= 5000 && rest * 20 < rank))) return true;
+    }
+    return false;
+  }
+
+  static const Set<String> _elisionLangs = {'fr', 'it', 'ca'};
+  static const Set<String> _knownGlued = {'cest', 'jai', 'nest', 'sest', 'quil', 'quon', 'sil', 'daccord'};
+  static final RegExp _glueA = RegExp(r'^[aà]$');
+  static final RegExp _gluePrefix = RegExp(r'^(?:qu|[cdjlmnst])[fil]?$');
+  static final RegExp _startsVowel = RegExp(r'^[aeiouyhàâäéèêëîïôöùûüœæ]');
+  static final RegExp _glued = RegExp(r'^(qu|[cdjlmnst])([aeiouyhàâäéèêëîïôöùûüœæ].*)$');
 
   /// Suites de mots d'une langue : celles apprises ici (si l'apprentissage
   /// est en service) et la base de départ fournie avec l'application. Null
@@ -619,7 +654,10 @@ class WordLearner {
         if (info.uses >= confirmUses && WordPack.validWord(w)) p.words[w] = info.uses;
       }
       l.fixes.forEach((from, fix) {
-        if (fix.$2 >= fixCount && WordPack.validWord(from) && WordPack.validWord(fix.$1)) {
+        if (fix.$2 >= fixCount &&
+            WordPack.validWord(from) &&
+            WordPack.validWord(fix.$1) &&
+            !elisionGlueFix(lang, from, fix.$1, _lists[lang])) {
           p.fixes[from] = fix;
         }
       });
@@ -672,6 +710,7 @@ class WordLearner {
         final (to, n) = fix;
         final current = l.fixes[from];
         if (n < fixCount ||
+            elisionGlueFix(lang, from, to, list) ||
             l.words.containsKey(from) ||
             l.blocked.contains(from) ||
             (list != null && list.contains(from)) ||
