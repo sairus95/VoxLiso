@@ -78,8 +78,9 @@ void main() {
       expect(SpellFixer.fix('Je rentre à la maisom.', fr, lang: 'fr'), 'Je rentre à la maison.');
       // Un nom n'est pas changé ainsi.
       expect(SpellFixer.fix('Je vois Maisom.', fr, lang: 'fr'), 'Je vois Maisom.');
+      expect(SpellFixer.fix('bonjoir', fr, lang: 'fr'), 'bonjour');
       // Pas pour juger un mot à apprendre.
-      expect(SpellFixer.fix('maisom', fr, substitutions: false), 'maisom');
+      expect(SpellFixer.fix('bonjoir', fr, substitutions: false), 'bonjoir');
     });
   });
 
