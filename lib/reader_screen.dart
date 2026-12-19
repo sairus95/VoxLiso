@@ -188,8 +188,15 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     final learn = s.learnWords
         ? 'Apprentissage activé : ${_learner.wordCount()} mot(s) appris en tout.'
         : 'Apprentissage désactivé (Réglages, « Apprendre les mots ») : aucun mot n\'est appris.';
+    final last = _aiStats.sessions.isEmpty ? null : _aiStats.sessions.last;
+    String two(int n) => n.toString().padLeft(2, '0');
+    final saved = last == null
+        ? ' Aucun film enregistré.'
+        : ' Dernier film enregistré : ${two(last.start.day)}/${two(last.start.month)} à '
+            '${last.start.hour} h ${two(last.start.minute)}, ${last.subtitles} sous-titres.';
     return 'VoxLiso $kAppVersion. $reading$film $learn '
-        'Depuis l\'ouverture : ${_aiStats.spoken} sous-titre(s) dit(s), ${_aiStats.counted} compté(s) pour l\'IA.';
+        'Depuis l\'ouverture : ${_aiStats.spoken} sous-titre(s) dit(s), ${_aiStats.counted} compté(s) pour l\'IA.'
+        '$saved';
   }
 
   /// Enregistre le film en cours sans le terminer.
@@ -2191,13 +2198,18 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     SystemBridge.setReadingState('off', screen: s.screenSource);
     _speech.stop();
     WakelockPlus.disable();
-    _tracker.finishCurrent();
-    _takeFinished();
-    _flushLearn();
-    _finishedReadings.clear();
-    if (_learnSaveTimer != null) _saveLearned();
-    _misread?.save();
-    _endAiSession();
+    try {
+      _tracker.finishCurrent();
+      _takeFinished();
+      _flushLearn();
+      _finishedReadings.clear();
+      if (_learnSaveTimer != null) _saveLearned();
+      _misread?.save();
+    } finally {
+      // Le film est enregistré même si l'apprentissage échoue (19/12/2026,
+      // « aucun film depuis le 14/12 »).
+      _endAiSession();
+    }
     if (s.screenSource) await _screen.stop();
   }
 
