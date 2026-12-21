@@ -1939,9 +1939,9 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
 
   // ------------------------------------------------------- mises à jour
 
-  /// Au démarrage : au plus une vérification toutes les 6 heures. Rien ne
-  /// s'affiche sur l'écran principal : la version trouvée est proposée dans
-  /// les réglages, sous « Rechercher une mise à jour ».
+  /// Au démarrage : au plus une vérification toutes les 6 heures. La version
+  /// trouvée allume une pastille sur le bouton de mise à jour, en haut à gauche
+  /// de l'écran principal (21/12/2026), et reste proposée dans les réglages.
   Future<void> _autoCheckUpdate() async {
     if (!Updater.supported) return;
     await Updater.cleanUp(s); // APK de la mise à jour déjà installée : effacé
@@ -1950,8 +1950,67 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     try {
       final info = await Updater.check();
       s.lastUpdateCheck = now;
-      if (info != null) _update = info;
+      if (info != null && mounted) setState(() => _update = info);
     } catch (_) {}
+  }
+
+  /// Bouton de mise à jour de l'écran principal, en haut à gauche (demande du
+  /// 21/12/2026 : « mets le bouton mise à jour en première page en haut à
+  /// gauche » ; du 23/11 au 21/12 il n'était que dans les réglages). Version
+  /// déjà trouvée : la mise à jour se lance. Sinon : recherche, puis « VoxLiso
+  /// est à jour » ou la version trouvée avec « Mettre à jour ».
+  bool _checkingUpdate = false;
+
+  Future<void> _onUpdateButton() async {
+    final known = _update;
+    if (known != null) {
+      _runUpdate(known);
+      return;
+    }
+    if (_checkingUpdate) return;
+    setState(() => _checkingUpdate = true);
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.showSnackBar(const SnackBar(content: Text('Recherche d\'une mise à jour…')));
+    final result = await _manualCheckUpdate();
+    if (!mounted) return;
+    setState(() => _checkingUpdate = false);
+    messenger.hideCurrentSnackBar();
+    _announce(result.message);
+    final found = result.update;
+    if (found == null) {
+      messenger.showSnackBar(SnackBar(content: Text(result.message)));
+      return;
+    }
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Mise à jour'),
+        content: Text('${result.message} Vous avez la version $kAppVersion.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Plus tard')),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text('Mettre à jour vers la ${found.version}'),
+          ),
+        ],
+      ),
+    );
+    if (go == true && mounted) _runUpdate(found);
+  }
+
+  Widget _buildUpdateButton() {
+    final found = _update;
+    return IconButton(
+      tooltip: found != null ? 'Mettre à jour vers la version ${found.version}' : 'Rechercher une mise à jour',
+      onPressed: _checkingUpdate ? null : _onUpdateButton,
+      icon: _checkingUpdate
+          ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5))
+          : Badge(
+              isLabelVisible: found != null,
+              smallSize: 10,
+              child: const Icon(Icons.system_update),
+            ),
+    );
   }
 
   /// Bouton « Rechercher une mise à jour » des réglages : message à afficher
@@ -2048,7 +2107,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     if (!mounted) return;
     final ok = await Updater.install(path);
     if (!mounted) return;
-    _update = null;
+    setState(() => _update = null);
     messenger.showSnackBar(SnackBar(
       duration: const Duration(seconds: 8),
       content: Text(ok
@@ -2737,6 +2796,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
       child: Scaffold(
       appBar: AppBar(
         toolbarHeight: landscapeUi ? 44 : null,
+        leading: Updater.supported ? _buildUpdateButton() : null,
         title: Row(mainAxisSize: MainAxisSize.min, children: [
           LogoMark(size: landscapeUi ? 26 : 30),
           const SizedBox(width: 10),
