@@ -34,6 +34,7 @@ import 'screen_capture.dart';
 import 'sentence_joiner.dart';
 import 'settings.dart';
 import 'settings_sheet.dart';
+import 'zoom_steps.dart';
 import 'speech_service.dart';
 import 'speech_text.dart';
 import 'spell_fixer.dart';
@@ -3314,21 +3315,64 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     );
   }
 
+  /// Zoom : bouton « − », barre de réglage, valeur et bouton « + »
+  /// (21/12/2026 : « dans le zoom, mets un bouton plus, moins et la barre de
+  /// réglage »). Les boutons avancent d'un demi-zoom, se désactivent aux
+  /// bouts, et la valeur est annoncée (lecteur d'écran, et voix en mode grands
+  /// boutons).
   Widget _buildZoom() {
+    final z = _zoom.clamp(_minZoom, _maxZoom).toDouble();
+    final size = s.largeMode ? 36.0 : 26.0;
+    void step(int dir) {
+      final next = nextZoom(z, _minZoom, _maxZoom, dir);
+      if ((next - z).abs() < 1e-6) return;
+      HapticFeedback.selectionClick();
+      _setZoom(next);
+      s.zoom = next;
+      // Pas pendant la lecture : la voix lit les sous-titres.
+      if (!_reading) _announce('Zoom ${zoomLabel(next).substring(1)}');
+    }
+
     return Row(children: [
-      const Icon(Icons.zoom_out),
+      IconButton.filledTonal(
+        tooltip: 'Dézoomer',
+        iconSize: size,
+        icon: const Icon(Icons.remove),
+        onPressed: z > _minZoom + 1e-6 ? () => step(-1) : null,
+      ),
       Expanded(
-        child: Slider(
-          value: _zoom.clamp(_minZoom, _maxZoom).toDouble(),
-          min: _minZoom,
-          max: _maxZoom,
-          label: 'x${_zoom.toStringAsFixed(1)}',
-          divisions: ((_maxZoom - _minZoom) * 4).round().clamp(1, 100),
-          onChanged: _setZoom,
-          onChangeEnd: (z) => s.zoom = z,
+        child: Semantics(
+          label: 'Zoom',
+          child: Slider(
+            value: z,
+            min: _minZoom,
+            max: _maxZoom,
+            label: zoomLabel(_zoom),
+            divisions: ((_maxZoom - _minZoom) * 4).round().clamp(1, 100),
+            onChanged: _setZoom,
+            onChangeEnd: (v) => s.zoom = v,
+          ),
         ),
       ),
-      const Icon(Icons.zoom_in),
+      Semantics(
+        liveRegion: true,
+        label: 'Zoom ${zoomLabel(z).substring(1)}',
+        excludeSemantics: true,
+        child: SizedBox(
+          width: s.largeMode ? 64 : 48,
+          child: Text(
+            zoomLabel(z),
+            textAlign: TextAlign.center,
+            style: s.largeMode ? Theme.of(context).textTheme.titleMedium : null,
+          ),
+        ),
+      ),
+      IconButton.filledTonal(
+        tooltip: 'Zoomer',
+        iconSize: size,
+        icon: const Icon(Icons.add),
+        onPressed: z < _maxZoom - 1e-6 ? () => step(1) : null,
+      ),
     ]);
   }
 
