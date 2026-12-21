@@ -1,4 +1,4 @@
-# Banc d'essai de l'IA : erreurs restantes (version 1.1.037)
+# Banc d'essai de l'IA : erreurs restantes (version 1.1.038)
 
 ## Mots encore faux, par type de dégât
 
