@@ -16,6 +16,47 @@ class TranslationResult {
   final String engine;
 }
 
+/// Course entre un traducteur en ligne et celui du téléphone, pour la lecture
+/// en direct (29/12/2026 : « essaie de coller aux sous-titres avec une
+/// traduction en temps réel »). Les deux partent en même temps :
+///  - réponse en ligne dans les [onlineWait] : elle est prise (plus naturelle) ;
+///  - sinon la réponse du téléphone, dès qu'elle arrive ;
+///  - sinon (téléphone sans ces langues, ou en échec) la réponse en ligne,
+///    quand elle arrive.
+/// Renvoie les textes et `true` si la réponse vient du traducteur en ligne ;
+/// null si aucun n'a répondu.
+Future<(List<String>, bool)?> raceTranslations({
+  Future<List<String>?>? online,
+  Future<List<String>?>? local,
+  Duration onlineWait = const Duration(milliseconds: 700),
+}) async {
+  List<String>? o;
+  var onlineDone = online == null;
+  final onlineF = online?.then((v) {
+    o = v;
+    onlineDone = true;
+    return v;
+  }, onError: (Object _) {
+    onlineDone = true;
+    return null;
+  });
+  final localF = local?.catchError((Object _) => null);
+  if (onlineF != null) {
+    // Sans traducteur du téléphone, rien ne sert d'abandonner la réponse en ligne.
+    await (localF == null ? onlineF : Future.any([onlineF, Future<void>.delayed(onlineWait)]));
+    if (o != null) return (o!, true);
+  }
+  if (localF != null) {
+    final l = await localF;
+    if (l != null) return (l, false);
+  }
+  if (onlineF != null && !onlineDone) {
+    final v = await onlineF;
+    if (v != null) return (v, true);
+  }
+  return null;
+}
+
 /// Traduction des sous-titres, dans cet ordre (choix de l'utilisateur, 24/11/2026 :
 /// « DeepL d'abord ») :
 ///  - DeepL, avec une clé : les traductions les plus naturelles, tant que son
@@ -234,6 +275,77 @@ class SubtitleTranslator {
     for (final t in prepared) {
       // Avec le traducteur du téléphone, ML Kit ne télécharge rien tant que le
       // téléphone prépare ces langues (pas de double téléchargement).
+      final r = await translate(t, from, to, autoDownload: p == null || autoDownloading.isEmpty)
+          .timeout(const Duration(seconds: 6), onTimeout: () => null);
+      if (r == null) return null;
+      out.add(r);
+    }
+    return TranslationResult(out, 'hors ligne');
+  }
+
+  /// Traductions déjà faites (sous-titre revu, redit, ou annoncé en avance) :
+  /// au plus [_cacheSize], les plus anciennes oubliées.
+  final Map<String, Future<TranslationResult?>> _cache = {};
+  static const int _cacheSize = 80;
+
+  /// Traduction pour la lecture en direct (29/12/2026, « coller aux
+  /// sous-titres avec une traduction en temps réel ») : le traducteur en ligne
+  /// (DeepL, sinon Azure) et celui du téléphone partent ensemble ; la réponse en
+  /// ligne est prise si elle arrive dans les [onlineWait], sinon celle du
+  /// téléphone ([raceTranslations]). Avant, DeepL pouvait faire attendre 8 s
+  /// (3 s de connexion + 5 s de réponse) avant de passer au téléphone, et
+  /// chaque sous-titre attendait le précédent. Un même texte n'est traduit
+  /// qu'une fois (cache) : on peut l'annoncer en avance avec la même fonction.
+  Future<TranslationResult?> translateLive(List<String> texts, String from, String to,
+      {Duration onlineWait = const Duration(milliseconds: 700)}) {
+    if (from == to) return Future.value(TranslationResult(texts, ''));
+    final key = '$from>$to|${texts.join('\u0001')}';
+    final cached = _cache.remove(key);
+    if (cached != null) {
+      _cache[key] = cached; // le plus récent en dernier
+      return cached;
+    }
+    final f = _translateLive(texts, from, to, onlineWait).catchError((Object _) => null);
+    _cache[key] = f;
+    // Échec : pas gardé (le moteur peut revenir).
+    f.then((r) {
+      if (r == null && identical(_cache[key], f)) _cache.remove(key);
+    });
+    while (_cache.length > _cacheSize) {
+      _cache.remove(_cache.keys.first);
+    }
+    return f;
+  }
+
+  Future<TranslationResult?> _translateLive(List<String> texts, String from, String to, Duration onlineWait) async {
+    final prepared = [for (final t in texts) prepareForTranslation(t)];
+    final p = phoneReady ? phone : null;
+    final phoneNow = p != null && await p.canTranslateNow(from, to);
+    if (p != null && !phoneNow) {
+      autoDownloading
+        ..clear()
+        ..addAll(p.autoDownload(from, to));
+    } else {
+      autoDownloading.clear();
+    }
+    Future<List<String>?>? online;
+    var onlineName = '';
+    final dKey = deeplKey.trim();
+    final aKey = azureKey.trim();
+    if (dKey.isNotEmpty && !_paused(_deeplPausedUntil, _deeplPausedKey, dKey)) {
+      online = _deepl(prepared, from, to);
+      onlineName = 'DeepL';
+    } else if (aKey.isNotEmpty && !_paused(_azurePausedUntil, _azurePausedKey, aKey)) {
+      online = _azure(prepared, from, to);
+      onlineName = 'Azure';
+    }
+    final local = phoneNow && p != null
+        ? p.translate(prepared, from, to).timeout(const Duration(seconds: 8), onTimeout: () => null)
+        : null;
+    final won = await raceTranslations(online: online, local: local, onlineWait: onlineWait);
+    if (won != null) return TranslationResult(won.$1, won.$2 ? onlineName : 'téléphone');
+    final out = <String>[];
+    for (final t in prepared) {
       final r = await translate(t, from, to, autoDownload: p == null || autoDownloading.isEmpty)
           .timeout(const Duration(seconds: 6), onTimeout: () => null);
       if (r == null) return null;

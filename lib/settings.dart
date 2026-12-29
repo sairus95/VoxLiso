@@ -171,6 +171,21 @@ class AppSettings implements WordSyncStore {
 
   /// Sous-titres dans une autre langue que fr/de/es/it/en/pt (néerlandais, polonais…) :
   /// traduits automatiquement dans cette langue (fr par défaut).
+  /// Traduction en temps réel (29/12/2026, « coller aux sous-titres avec une
+  /// traduction en temps réel ») : chaque sous-titre traduit tout de suite,
+  /// sans attendre la suite d'une phrase coupée ; traducteur en ligne attendu
+  /// 0,7 s au plus, sinon celui du téléphone ; les sous-titres ne s'attendent
+  /// plus entre eux. Coupé : comme avant (phrase coupée retenue 3,5 s, DeepL
+  /// attendu jusqu'à 8 s).
+  bool get liveTranslation => _prefs.getBool('liveTranslation') ?? true;
+  set liveTranslation(bool v) => _prefs.setBool('liveTranslation', v);
+
+  /// La traduction revient le 29/12/2026 (coupée depuis le 24/11) : une seule
+  /// fois, « Lire les sous-titres en » passe à la langue du téléphone si elle
+  /// n'avait jamais été choisie.
+  bool get translationSetUp => _prefs.getBool('translationSetUp') ?? false;
+  set translationSetUp(bool v) => _prefs.setBool('translationSetUp', v);
+
   String get autoTranslateTo => _prefs.getString('autoTranslateTo') ?? 'fr';
   set autoTranslateTo(String v) => _prefs.setString('autoTranslateTo', v);
 

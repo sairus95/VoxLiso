@@ -125,6 +125,14 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
   /// traduction) pour être dits dans l'ordre.
   Future<void> _speakChain = Future<void>.value();
 
+  /// Sous-titres prêts à dire, dans l'ordre (29/12/2026, traduction en temps
+  /// réel) : la traduction d'un sous-titre se fait pendant que les suivants
+  /// sont préparés, mais ils sont dits dans l'ordre où ils sont apparus.
+  Future<void> _sayChain = Future<void>.value();
+
+  /// Change à chaque arrêt ou pause : une traduction qui arrive après n'est pas dite.
+  int _sayGen = 0;
+
   final SubtitleHistory _history = SubtitleHistory();
 
   /// Texte fixe (logo, heure, menu) : ignoré après 20 s sans changement.
@@ -333,6 +341,13 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     // Barre de langue : « Auto » ou la langue du téléphone. Une autre langue
     // choisie avant (barre de 6 langues, jusqu'à la v1.0.68) revient à « Auto ».
     if (!s.autoLang && s.lang != _phoneLang.code) s.lang = 'auto';
+    // La traduction revient (29/12/2026, temps réel) : une seule fois, les
+    // sous-titres dans une autre langue sont lus dans celle du téléphone, si
+    // rien n'avait été choisi (Réglages > Traduction > « Lire les sous-titres en »).
+    if (kTranslationEnabled && !s.translationSetUp) {
+      if (s.translateTo.isEmpty) s.translateTo = _phoneLang.code;
+      s.translationSetUp = true;
+    }
     _applyScript();
     if (ScreenCapture.isAvailable) {
       _screen.listen();
@@ -1485,6 +1500,14 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
       return;
     }
 
+    // Traduction en temps réel : pas de phrase retenue en attendant la suite
+    // (jusqu'à 3,5 s de retard) ; chaque sous-titre est traduit tout de suite.
+    if (s.liveTranslation) {
+      await _flushHeld();
+      await _translateAndSay(lang, segments);
+      return;
+    }
+
     // Traduction : une phrase coupée entre deux sous-titres est traduite en entier.
     final segs = List<String>.of(segments);
     var firstIndex = 0;
@@ -1699,12 +1722,33 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
   /// Traduit si besoin puis dit les répliques [segments] (langue [lang]).
   Future<void> _translateAndSay(String lang, List<String> segments) async {
     if (_closed || !_reading || segments.isEmpty) return;
+    final appearedAt = _appearedAt;
+    _appearedAt = null;
+    final gen = _sayGen;
+    final target = _targetFor(lang);
+    final live = s.liveTranslation;
+    Future<TranslationResult?>? pending;
+    if (target.isNotEmpty && target != lang) {
+      pending = live
+          ? _translator.translateLive(segments, lang, target)
+          : _translator.translateAll(segments, lang, target);
+    }
+    _sayChain = _sayChain
+        .then((_) => _sayTranslated(lang, segments, target, pending, appearedAt, gen))
+        .catchError((Object _) {});
+    // En temps réel, le sous-titre suivant n'attend pas cette traduction.
+    if (!live) await _sayChain;
+  }
+
+  /// Dit [segments] (langue [lang]), traduits par [pending] s'il y en a une.
+  Future<void> _sayTranslated(String lang, List<String> segments, String target,
+      Future<TranslationResult?>? pending, DateTime? appearedAt, int gen) async {
+    if (_closed || !_reading || gen != _sayGen) return;
     var speakLang = lang;
     var out = segments;
     String? warning;
-    final target = _targetFor(lang);
-    if (target.isNotEmpty && target != lang) {
-      final result = await _translator.translateAll(segments, lang, target);
+    if (pending != null) {
+      final result = await pending;
       if (result != null) {
         out = result.texts;
         speakLang = target;
@@ -1725,7 +1769,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
                 '${languageName(target)} dans les réglages (section Traduction).';
       }
     }
-    if (_closed || !_reading) return;
+    if (_closed || !_reading || gen != _sayGen || _paused) return;
 
     // Langue lue par une voix (fr/de/es/it/en/pt) : sa voix ; autre langue non
     // traduite : la voix du téléphone pour cette langue, si elle existe.
@@ -1741,8 +1785,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
           voice: first,
           pitch: _pitchFor(speakLang),
         ),
-    ], appearedAt: _appearedAt);
-    _appearedAt = null;
+    ], appearedAt: appearedAt);
     if (s.largeMode) HapticFeedback.lightImpact();
     _history.add(HistoryEntry(
       time: DateTime.now(),
@@ -2300,6 +2343,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     _undim();
     _heldTimer?.cancel();
     _held = null;
+    _sayGen++; // traductions encore en route : pas dites
     if (mounted && !_closed) {
       setState(() {
         _reading = false;
@@ -2353,6 +2397,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     _tracker.reset();
     _heldTimer?.cancel();
     _held = null;
+    _sayGen++;
     _undim();
     SystemBridge.setReadingState('paused', screen: s.screenSource);
     _announce('Lecture en pause');
