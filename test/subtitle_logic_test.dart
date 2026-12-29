@@ -828,8 +828,8 @@ void main() {
       expect(d.update('Merci beaucoup, madame', {'fr': 0.8}), 'fr');
     });
   });
-  test('traduction désactivée par défaut (lecture des sous-titres tels quels)', () {
-    expect(kTranslationEnabled, isFalse);
+  test('traduction de retour par défaut (29/12/2026, en temps réel)', () {
+    expect(kTranslationEnabled, isTrue);
   });
 
   group('Voix plus naturelle', () {

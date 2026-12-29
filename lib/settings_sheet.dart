@@ -941,6 +941,18 @@ class _SettingsSheetState extends State<SettingsSheet> {
         ],
         onChanged: (v) => setState(() => s.translateTo = v ?? ''),
       ),
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text('Traduction en temps réel'),
+        subtitle: const Text(
+          'Chaque sous-titre est traduit dès qu\'il apparaît, sans attendre la suite d\'une '
+          'phrase coupée. La traduction en ligne (DeepL) est prise si elle répond en moins '
+          'd\'une seconde, sinon celle du téléphone. Coupé : traductions un peu plus justes '
+          'pour les phrases coupées en deux, mais en retard.',
+        ),
+        value: s.liveTranslation,
+        onChanged: (v) => setState(() => s.liveTranslation = v),
+      ),
       const SizedBox(height: 12),
       DropdownButtonFormField<String>(
         initialValue: s.autoTranslateTo,

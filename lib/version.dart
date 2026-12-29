@@ -11,11 +11,11 @@ const String kBuiltInDeeplKey = String.fromEnvironment('DEEPL_KEY');
 const String kBuiltInAzureKey = String.fromEnvironment('AZURE_TRANSLATOR_KEY');
 const String kBuiltInAzureRegion = String.fromEnvironment('AZURE_TRANSLATOR_REGION');
 
-/// Traduction des sous-titres : désactivée pour l'instant (demande du 24/11/2026 :
-/// « enlève le système de traduction pour l'instant, lis juste en direct les
-/// phrases à l'écran »). Chaque sous-titre est lu tel quel, dans sa langue. Le
-/// code reste en place : `--dart-define=TRANSLATION=true` la remet.
-const bool kTranslationEnabled = bool.fromEnvironment('TRANSLATION');
+/// Traduction des sous-titres : de retour le 29/12/2026, en temps réel (« essaie
+/// de coller aux sous-titres avec une traduction en temps réel »), après avoir
+/// été coupée le 24/11/2026 (« enlève le système de traduction pour l'instant »).
+/// `--dart-define=TRANSLATION=false` la coupe de nouveau.
+const bool kTranslationEnabled = bool.fromEnvironment('TRANSLATION', defaultValue: true);
 
 /// Créateur de l'application, affiché en bas des Réglages et dans le tutoriel.
 const String kAppAuthor = 'Arnauld Dodard';
